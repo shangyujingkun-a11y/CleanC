@@ -1,0 +1,102 @@
+<#
+  build-exe.ps1 -- package the GUI into a standalone exe using PS2EXE.
+  Produces dist\CleanC.exe plus the files it needs (rules, ui text, engine).
+
+  Usage:
+      powershell -NoProfile -ExecutionPolicy Bypass -File build-exe.ps1
+
+  Notes:
+    * installs the ps2exe module for the current user on first run (needs internet)
+    * the exe embeds a "require administrator" manifest, so Windows shows the UAC
+      prompt on every launch - that is intended, system folders need elevation
+    * the exe is NOT self contained: the target machine must have Windows PowerShell
+      5.1, which ships with Windows 10/11. The JSON rules stay outside the exe so you
+      can edit them without rebuilding.
+#>
+[CmdletBinding()]
+param([string]$OutDir = '', [string]$IconFile = '')
+
+$ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Definition
+if (-not $OutDir) { $OutDir = Join-Path $here 'dist' }
+
+Write-Host ''
+Write-Host '===== CleanC exe builder =====' -ForegroundColor Cyan
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host 'note: not elevated. Building works anyway; the exe will ask for admin when run.' -ForegroundColor Yellow
+}
+
+# --- title / version come from ui-text.json so this script stays ASCII ---
+$title = 'CleanC'
+try {
+    $ui = (Get-Content -LiteralPath (Join-Path $here 'ui-text.json') -Raw -Encoding UTF8) | ConvertFrom-Json
+    if ($ui.title) { $title = [string]$ui.title }
+} catch { }
+
+# --- 1. make sure ps2exe is available ---
+$have = Get-Module -ListAvailable -Name ps2exe
+if (-not $have) {
+    Write-Host 'installing ps2exe module (current user)...' -ForegroundColor Yellow
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        if (-not (Get-PackageProvider -Name NuGet -ErrorAction SilentlyContinue)) {
+            Install-PackageProvider -Name NuGet -Force -Scope CurrentUser | Out-Null
+        }
+        Set-PSRepository -Name PSGallery -InstallationPolicy Trusted -ErrorAction SilentlyContinue
+        Install-Module ps2exe -Scope CurrentUser -Force -AllowClobber
+    } catch {
+        Write-Host ('FAILED to install ps2exe: ' + $_.Exception.Message) -ForegroundColor Red
+        Write-Host 'Manual alternative: download the ps2exe module and extract to' -ForegroundColor Yellow
+        Write-Host ('  ' + (Join-Path $env:USERPROFILE 'Documents\WindowsPowerShell\Modules\ps2exe'))
+        exit 1
+    }
+}
+Import-Module ps2exe -Force
+Write-Host ('ps2exe ready: ' + (Get-Module ps2exe).Version) -ForegroundColor Green
+
+# --- 2. compile ---
+if (-not (Test-Path -LiteralPath $OutDir)) { $null = New-Item -ItemType Directory -Path $OutDir -Force }
+$exe = Join-Path $OutDir 'CleanC.exe'
+if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
+
+$args = @{
+    inputFile    = (Join-Path $here 'app.ps1')
+    outputFile   = $exe
+    noConsole    = $true
+    STA          = $true
+    requireAdmin = $true
+    title        = $title
+    description  = 'Portable C: drive cleanup (CleanC)'
+    product      = 'CleanC'
+    company      = 'local'
+    version      = '1.0.0.0'
+    verbose      = $false
+}
+if ($IconFile -and (Test-Path -LiteralPath $IconFile)) { $args['iconFile'] = $IconFile }
+
+Write-Host 'compiling...' -ForegroundColor Yellow
+Invoke-PS2EXE @args
+
+if (-not (Test-Path -LiteralPath $exe)) {
+    Write-Host 'compile failed: exe not produced' -ForegroundColor Red
+    exit 1
+}
+
+# --- 3. copy the files the exe needs next to it ---
+$deps = @('CleanCEngine.ps1', 'rules.default.json', 'rules.local.json', 'ui-text.json', 'discover.ps1', 'README.md', 'test-engine.ps1')
+foreach ($d in $deps) {
+    $src = Join-Path $here $d
+    if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $OutDir -Force }
+}
+
+# --- 4. report ---
+$exeItem = Get-Item -LiteralPath $exe
+Write-Host ''
+Write-Host '===== DONE =====' -ForegroundColor Green
+Write-Host ('exe      : {0}  ({1:N0} KB)' -f $exe, ($exeItem.Length / 1KB))
+Write-Host ('folder   : {0}' -f $OutDir)
+Write-Host 'Contents of the folder:'
+Get-ChildItem -LiteralPath $OutDir | Sort-Object Name | ForEach-Object { Write-Host ('  {0,-28} {1,8:N0} KB' -f $_.Name, ($_.Length / 1KB)) }
+Write-Host ''
+Write-Host 'Double click CleanC.exe to run. It will ask for administrator rights (UAC).' -ForegroundColor Cyan
+Write-Host 'To move it to another PC, copy the whole dist folder (the JSON rules travel with it).' -ForegroundColor Cyan

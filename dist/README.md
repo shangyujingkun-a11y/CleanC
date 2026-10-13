@@ -1,0 +1,102 @@
+# CleanC — 便携版 C 盘清理（Windows）
+
+脚本 + JSON 规则的清理工具，**整个文件夹拷到任何 Windows 电脑都能跑**：不装环境、不写注册表、不改系统设置。
+
+```
+portable\
+├─ CleanC-GUI.cmd        ← 双击这个：图形界面
+├─ app.ps1               图形界面逻辑（WinForms）
+├─ CleanCEngine.ps1      引擎库：测量 / 安全校验 / 执行（GUI 调用它）
+├─ CleanC.ps1            命令行前端（自包含，独立可用，功能等价）
+├─ rules.default.json    通用规则：系统/显卡/浏览器/开发工具/游戏平台
+├─ rules.local.json      本机专属规则：5E、QQEX、WeGame、直播伴侣、ACLOS 等
+├─ discover.ps1          只读发现器：找出规则没覆盖的缓存目录，生成候选规则
+├─ test-engine.ps1       只读自检：验证规则加载 + 安全校验 + 测量
+├─ ui-text.json          界面文字（中文放这里，脚本保持纯 ASCII）
+├─ clean-dryrun.cmd      命令行预览（不删任何东西）
+├─ clean-apply.cmd       命令行执行
+└─ clean-log.txt         运行日志（自动生成）
+```
+
+## 一、最简单的用法：图形界面
+
+双击 **`CleanC-GUI.cmd`** → 点「扫描」→ 勾选要清的项 → 点「清理选中项」。
+
+- 列表显示每项的名称、大小、类型（清空目录 / 删除匹配文件 / 更新残留 / 回收站 / 组件库清理）
+- 显示"管理员权限：无"时，点右边「以管理员身份重启」，或右键 `CleanC-GUI.cmd` →「以管理员身份运行」
+- 默认只列第一档；勾「包含第二档」才会出现游戏着色器缓存等（会重新生成，有代价）
+- 勾「显示默认关闭的项」可看到被刻意关掉的规则（第三档、Playwright 等）
+- 每次清理都写进 `clean-log.txt`，「打开日志」按钮直接打开
+
+**放到桌面（推荐）**：右键 `CleanC-GUI.cmd` →「发送到」→「桌面快捷方式」，再右键那个快捷方式 →「属性」→「高级」→ 勾选**「以管理员身份运行」**。以后双击桌面图标就行。
+
+## 二、命令行用法（等价功能）
+
+```powershell
+# 只清第一档（纯缓存，零副作用）
+powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -Apply -Tier 1
+# 第一档 + 第二档（游戏着色器缓存、开发缓存，会重新生成）
+powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -Apply -Tier 1,2
+# 预览
+powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -Tier 1,2
+```
+
+## 换一台电脑怎么用（关键）
+
+通用规则覆盖的是**标准位置**（Windows 临时目录、NVIDIA/AMD/Intel 着色器缓存、Edge/Chrome 缓存、Steam/Ubisoft/Battle.net/Riot/Epic 启动器缓存、npm/uv/pip 等）——这部分换机器直接能用，通常就能回收 8–20 GB。
+
+**其他应用的缓存路径因机器而异**，所以要补一轮：
+
+```powershell
+# 1) 只读扫描，找出这台机器上的缓存目录（≥20MB 才报）
+powershell -NoProfile -ExecutionPolicy Bypass -File discover.ps1 -MinMB 20
+
+# 2) 打开生成的 rules.suggested.json，逐条看 desc/path，
+#    确认是缓存的把 "enabled": false 改成 true；不确定的就别改。
+
+# 3) 合并进 rules.local.json（合并进去仍是 disabled，等你手动开）
+powershell -NoProfile -ExecutionPolicy Bypass -File discover.ps1 -MinMB 20 -Merge
+```
+
+把 `rules.local.json` 换成目标机器自己的那份，引擎完全不用改。
+
+## 安全模型
+
+| 保护 | 说明 |
+|---|---|
+| 默认干跑 | 不加 `-Apply` 永远只测量、不删除 |
+| 盘符限制 | 目标路径必须在 C: 上（除非规则显式写 `"allowOtherDrives": true`） |
+| 目录深度 | 至少 3 层，防止规则写错把 `C:\Users` 之类清掉 |
+| 保护名单 | `Windows`、`Program Files`、`ProgramData`、`Users`、`Windows\Installer`、`WinSxS`、桌面/文档/图片/下载… 一律拒绝 |
+| junction 保护 | 是软链接/junction 的目录默认跳过——这正是"清 C 盘结果删了 D 盘数据"的根因 |
+| 分级 | 第一档=纯缓存；第二档=会重新生成但有代价；第三档=不可逆，默认 `enabled:false` |
+| 记账 | 每项都量"删前/删后"，被占用的文件单独报数，不做无依据的宣称 |
+
+## 规则怎么写
+
+```json
+{ "id": "唯一标识", "tier": 1, "type": "clear",
+  "path": "%LOCALAPPDATA%\\SomeApp\\Cache",
+  "desc": "中文说明会出现在输出里" }
+```
+
+- `type`：`clear`（清空目录内容，保留目录）/ `delete`（整个目录删掉）/ `files`（按 `filter` 删文件，可 `"recurse": true`）/ `keepnewest`（只留最新 `keep` 个版本目录）/ `updater-scan`（扫 `*-updater` 目录）/ `dism`（组件库清理）/ `recyclebin`
+- `path` 支持 `%LOCALAPPDATA%`、`%APPDATA%`、`%PROGRAMDATA%`、`%WINDIR%`、`%USERPROFILE%`、`%ProgramFiles(x86)%`，也支持 `*` 通配（用于中文目录名或所有浏览器配置文件）
+- 同名 `id` 的规则：`rules.local.json` 覆盖 `rules.default.json`
+- `"enabled": false` = 跳过
+
+## 定时自动清理
+
+建一个任务，每周跑一次第一档：
+
+```powershell
+schtasks /Create /TN "CleanC-Weekly" /TR "powershell -NoProfile -ExecutionPolicy Bypass -File \"D:\个人文件\AI\hermes\C盘清理\portable\CleanC.ps1\" -Apply -Tier 1 -Quiet" /SC WEEKLY /D MON /ST 12:00 /RL HIGHEST /F
+schtasks /Delete /TN "CleanC-Weekly" /F
+```
+
+## 注意事项（改脚本前必读）
+
+1. **`.ps1` 里不要写中文**。Windows PowerShell 5.1 把没有 BOM 的 .ps1 按 ANSI/GBK 读，中文字面量会变乱码，导致 `pnputil`/`robocopy` 之类的输出匹配不上。中文放在 JSON 和 markdown 里完全没问题（JSON 读取时显式指定了 UTF-8）。
+2. **junction 一律别强行删**。规则里加 `"allowJunction": true` 才会动它，只有在确认链接指向的也是缓存时才这么做。
+3. **正在运行的软件会占住文件**，日志里会标 `[!] N locked`，属正常，下次跑会收掉。
+4. **`C:\Windows\Installer`、`WinSxS`、`WindowsApps`、驱动仓库**永远不要手工删，本工具也不碰。
