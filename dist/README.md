@@ -12,6 +12,11 @@ portable\
 ├─ rules.local.json      本机专属规则：5E、QQEX、WeGame、直播伴侣、ACLOS 等
 ├─ discover.ps1          只读发现器：找出规则没覆盖的缓存目录，生成候选规则
 ├─ test-engine.ps1       只读自检：验证规则加载 + 安全校验 + 测量
+├─ build-exe.ps1         打包：把 GUI 编译成 dist\CleanC.exe
+├─ verify-exe.ps1        验证 exe（不开窗口，跑一次自检）
+├─ dist\                 打包产物：CleanC.exe + 它需要的文件（整个文件夹一起拷）
+├─ 打包说明.md           PS2EXE 与 C#/.NET 两种打包方式的详细对比
+├─ backups\              改动前的旧版备份
 ├─ ui-text.json          界面文字（中文放这里，脚本保持纯 ASCII）
 ├─ clean-dryrun.cmd      命令行预览（不删任何东西）
 ├─ clean-apply.cmd       命令行执行
@@ -29,6 +34,19 @@ portable\
 - 每次清理都写进 `clean-log.txt`，「打开日志」按钮直接打开
 
 **放到桌面（推荐）**：右键 `CleanC-GUI.cmd` →「发送到」→「桌面快捷方式」，再右键那个快捷方式 →「属性」→「高级」→ 勾选**「以管理员身份运行」**。以后双击桌面图标就行。
+
+## 一·B、已经打好一个 exe 了：`dist\CleanC.exe`
+
+双击即可（会弹 UAC 要求管理员权限，这是刻意的——系统目录必须提权）。**要拷给别人时，把整个 `dist` 文件夹一起拷**：exe 需要旁边的规则文件和引擎文件。
+
+```powershell
+# 改完代码重新打包（3 秒）
+powershell -NoProfile -ExecutionPolicy Bypass -File build-exe.ps1
+# 验证 exe 是否正常（不开窗口，跑一次自检并输出结果）
+powershell -NoProfile -ExecutionPolicy Bypass -File verify-exe.ps1
+```
+
+打包原理、两种方案（PS2EXE / C# 重写）的详细区别见 **`打包说明.md`**。
 
 ## 二、命令行用法（等价功能）
 

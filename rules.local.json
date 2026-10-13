@@ -46,6 +46,8 @@
     { "id": "app-fevergames",         "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\FeverGames\\FeverGamesInstaller", "desc": "FeverGames 安装残留" },
     { "id": "app-dlss-swapper-cache", "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\DLSS Swapper",      "desc": "DLSS Swapper 缓存 (如有)" },
 
+    { "id": "t3-diskgenius-winpe",    "tier": 3, "type": "clear", "path": "C:\\DiskGenius_WinPE", "enabled": false, "desc": "DiskGenius PE 镜像 (683 MB，不用了才删)" },
+    { "id": "t3-recovery-customizations", "tier": 3, "type": "clear", "path": "C:\\Recovery\\Customizations", "enabled": false, "desc": "OEM 重置镜像 (3.16 GB，重置此电脑时不再恢复预装应用)" },
     { "id": "t2-shader-games",        "tier": 2, "type": "clear", "path": "%LOCALAPPDATA%\\NRC\\Saved\\ProgramBinaryCache", "desc": "NRC 程序二进制缓存" },
     { "id": "t2-shader-battlefield",  "tier": 2, "type": "clear", "path": "%LOCALAPPDATA%\\BattlefieldGameData.kin-release.Win32\\cache", "desc": "战地 数据缓存" },
     { "id": "t2-ea-fc-cache",         "tier": 2, "type": "clear", "path": "%LOCALAPPDATA%\\EA SPORTS FC 26\\filesystemcache", "desc": "EA FC 26 文件系统缓存" },
