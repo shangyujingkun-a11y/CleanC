@@ -14,6 +14,8 @@ portable\
 ├─ test-engine.ps1       只读自检：验证规则加载 + 安全校验 + 测量
 ├─ build-exe.ps1         打包：把 GUI 编译成 dist\CleanC.exe
 ├─ verify-exe.ps1        验证 exe（不开窗口，跑一次自检）
+├─ check-project.ps1     项目自检：语法 / dist 一致性 / Riot 账本回归 / exe 新旧
+├─ make-zip.ps1          生成干净的发版 zip（自动排除日志、设置等运行时产物）
 ├─ dist\                 打包产物：CleanC.exe + 它需要的文件（整个文件夹一起拷）
 ├─ 打包说明.md           PS2EXE 与 C#/.NET 两种打包方式的详细对比
 ├─ backups\              改动前的旧版备份
