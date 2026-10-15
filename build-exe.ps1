@@ -83,7 +83,7 @@ if (-not (Test-Path -LiteralPath $exe)) {
 }
 
 # --- 3. copy the files the exe needs next to it ---
-$deps = @('CleanCEngine.ps1', 'rules.default.json', 'rules.local.json', 'ui-text.json', 'discover.ps1', 'README.md', 'test-engine.ps1', 'check-project.ps1', 'make-zip.ps1')
+$deps = @('CleanCEngine.ps1', 'rules.default.json', 'rules.local.json', 'ui-text.json', 'discover.ps1', 'README.md', 'test-engine.ps1', 'check-project.ps1')
 foreach ($d in $deps) {
     $src = Join-Path $here $d
     if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $OutDir -Force }
