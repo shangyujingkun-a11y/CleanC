@@ -86,7 +86,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File discover.ps1 -MinMB 20 -Merg
 | 盘符限制 | 目标路径必须在 C: 上（除非规则显式写 `"allowOtherDrives": true`） |
 | 目录深度 | 至少 3 层，防止规则写错把 `C:\Users` 之类清掉 |
 | 保护名单 | `Windows`、`Program Files`、`ProgramData`、`Users`、`Windows\Installer`、`WinSxS`、桌面/文档/图片/下载… 一律拒绝 |
-| junction 保护 | 是软链接/junction 的目录默认跳过——这正是"清 C 盘结果删了 D 盘数据"的根因 |
+| junction 保护 | 软链接/junction 默认跳过——这正是"清 C 盘结果删了 D 盘数据"的根因 |
+| **启动器账本保护（硬编码）** | `C:\ProgramData\Riot Games\Metadata` 和 `RiotClientInstalls.json` 在引擎的硬保护名单里。它们记录"游戏装在哪、版本是什么"，**不是缓存**——删掉的症状是启动器要求重新安装/修复（游戏文件其实完好）。同类项还有 `ProgramData\Battle.net`、`ProgramData\Ubisoft`、`ProgramData\Epic`、`ProgramData\EA Desktop`，规则里都不碰 |
 | 分级 | 第一档=纯缓存；第二档=会重新生成但有代价；第三档=不可逆，默认 `enabled:false` |
 | 记账 | 每项都量"删前/删后"，被占用的文件单独报数，不做无依据的宣称 |
 

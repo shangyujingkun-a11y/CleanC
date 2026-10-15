@@ -31,4 +31,14 @@ foreach ($p in @('C:\', 'C:\Windows', 'C:\Users', 'C:\Windows\System32', "$env:U
     Write-Host ('  {0,-45} {1}' -f $p, $reason)
 }
 Write-Host ''
+Write-Host 'regression checks (must all be protected):'
+$fail = 0
+foreach ($p in @('C:\ProgramData\Riot Games\Metadata', 'C:\ProgramData\Riot Games\RiotClientInstalls.json')) {
+    $r = Test-CleanTargetSafe -Path $p -FileOp $false
+    if ($r) { Write-Host ('  OK    {0,-52} -> {1}' -f $p, $r) -ForegroundColor Green }
+    else { Write-Host ('  FAIL  {0,-52} -> NOT PROTECTED' -f $p) -ForegroundColor Red; $fail++ }
+}
+if ($fail -gt 0) { Write-Host ('REGRESSION: ' + $fail + ' critical path(s) unprotected') -ForegroundColor Red; exit 4 }
+
+Write-Host ''
 Write-Host 'TEST DONE'

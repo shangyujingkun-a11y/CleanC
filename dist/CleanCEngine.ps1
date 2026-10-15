@@ -9,7 +9,11 @@ $script:CleanProtected = @(
     'c:\windows', 'c:\program files', 'c:\program files (x86)', 'c:\programdata', 'c:\users',
     'c:\windows\system32', 'c:\windows\syswow64', 'c:\windows\winsxs', 'c:\windows\installer',
     'c:\windows\fonts', 'c:\windows\servicing', 'c:\windows\assembly', 'c:\windows\systemapps',
-    'c:\recovery', 'c:\$recycle.bin'
+    'c:\recovery', 'c:\$recycle.bin',
+    # launcher INSTALL LEDGERS (not caches): deleting these makes the launcher ask to
+    # reinstall/repair the game even though all game files are still there
+    'c:\programdata\riot games\metadata',
+    'c:\programdata\riot games\riotclientinstalls.json'
 )
 
 $script:CleanProtectedUser = @(

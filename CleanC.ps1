@@ -89,7 +89,9 @@ $script:Protected = @(
     'c:\windows\assembly',
     'c:\windows\systemapps',
     'c:\recovery',
-    'c:\$recycle.bin'
+    'c:\$recycle.bin',
+    'c:\programdata\riot games\metadata',
+    'c:\programdata\riot games\riotclientinstalls.json'
 )
 $script:ProtectedUser = @(
     'desktop', 'documents', 'pictures', 'videos', 'music', 'downloads', 'onedrive',
