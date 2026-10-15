@@ -50,6 +50,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File verify-exe.ps1
 
 打包原理、两种方案（PS2EXE / C# 重写）的详细区别见 **`打包说明.md`**。
 
+## 一·C、日常维护：一条命令搞定（更新后自动整合进 dist）
+
+**每次改了规则或代码，跑这一条就够了：**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File update.ps1
+```
+
+它做四件事：① 重新编译 `dist\CleanC.exe` 并把规则/引擎拷进 `dist\` ② 跑 `check-project.ps1` 自检（语法 / dist 与源码哈希一致 / Riot 账本保护 / exe 新旧）③ 加 `-Zip` 会刷新发版 zip ④ 加 `-Push` 会提交并推送到 GitHub。
+
+| 场景 | 命令 |
+|---|---|
+| 只改了规则 JSON | `update.ps1`（规则是运行时读取的，其实直接改 `dist\rules.*.json` 也行） |
+| 改了界面/引擎代码 | `update.ps1` |
+| 要发新版 | `update.ps1 -Zip` |
+| 发版 + 推 GitHub | `update.ps1 -Zip -Push -Message "规则更新"` |
+
+**改了规则也可以不改源码**：GUI 和 exe 都是运行时读 `rules.*.json`，直接编辑 `dist\rules.local.json` 立刻生效。
+
 ## 二、命令行用法（等价功能）
 
 ```powershell
