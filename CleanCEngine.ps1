@@ -120,7 +120,7 @@ function Get-CleanRuleTargets {
     param([object]$Rule)
     $allowOther = ($Rule.allowOtherDrives -eq $true)
     $allowJunction = ($Rule.allowJunction -eq $true)
-    $fileOp = ($Rule.type -eq 'files')
+    $fileOp = ($Rule.type -eq 'files' -or $Rule.type -eq 'updater-scan')
     $ok = New-Object System.Collections.Generic.List[string]
     foreach ($t in (Resolve-CleanTargets -Rule $Rule)) {
         $reason = Test-CleanTargetSafe -Path $t -AllowOtherDrive $allowOther -AllowJunction $allowJunction -FileOp $fileOp
@@ -252,7 +252,7 @@ function Invoke-CleanRule {
 
     $allowOther = ($Rule.allowOtherDrives -eq $true)
     $allowJunction = ($Rule.allowJunction -eq $true)
-    $fileOp = ($Rule.type -eq 'files')
+    $fileOp = ($Rule.type -eq 'files' -or $Rule.type -eq 'updater-scan')
     $targets = @(Resolve-CleanTargets -Rule $Rule)
     if ($targets.Count -eq 0) { $out.Skipped = 1; $out.Note = 'no path'; return $out }
 

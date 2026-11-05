@@ -16,6 +16,8 @@
     { "id": "app-bililive-codecache", "tier": 1, "type": "clear", "path": "%APPDATA%\\bililive\\User Data\\Code Cache", "desc": "哔哩哔哩直播姬 代码缓存" },
     { "id": "app-bililive-local",     "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\bililive\\User Data\\Cache", "desc": "哔哩哔哩直播姬 缓存 (local)" },
     { "id": "app-quark-cache",        "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Quark\\User Data\\Default\\Cache", "desc": "夸克浏览器 缓存" },
+    { "id": "app-quark-updates",      "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Quark\\User Data\\updates", "desc": "夸克 更新包缓存 (378 MB)" },
+    { "id": "app-quark-crx",          "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Quark\\User Data\\component_crx_cache", "desc": "夸克 组件缓存" },
     { "id": "app-quark-sw",           "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Quark\\User Data\\Default\\Service Worker", "desc": "夸克浏览器 Service Worker" },
     { "id": "app-quark-appcache",     "tier": 1, "type": "clear", "path": "%APPDATA%\\Quark\\Cache",           "desc": "夸克 应用缓存" },
     { "id": "app-kook-cache",         "tier": 1, "type": "clear", "path": "%APPDATA%\\KOOK\\Cache",            "desc": "KOOK 缓存" },
@@ -48,9 +50,26 @@
 
     { "id": "t3-diskgenius-winpe",    "tier": 3, "type": "clear", "path": "C:\\DiskGenius_WinPE", "enabled": false, "desc": "DiskGenius PE 镜像 (683 MB，不用了才删)" },
     { "id": "t3-recovery-customizations", "tier": 3, "type": "clear", "path": "C:\\Recovery\\Customizations", "enabled": false, "desc": "OEM 重置镜像 (3.16 GB，重置此电脑时不再恢复预装应用)" },
-    { "id": "t2-shader-games",        "tier": 2, "type": "clear", "path": "%LOCALAPPDATA%\\NRC\\Saved\\ProgramBinaryCache", "desc": "NRC 程序二进制缓存" },
+    { "id": "t2-shader-games",        "tier": 2, "type": "clear", "path": "%LOCALAPPDATA%\\NRC\\Saved\\ProgramBinaryCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
     { "id": "t2-shader-battlefield",  "tier": 2, "type": "clear", "path": "%LOCALAPPDATA%\\BattlefieldGameData.kin-release.Win32\\cache", "desc": "战地 数据缓存" },
     { "id": "t2-ea-fc-cache",         "tier": 2, "type": "clear", "path": "%LOCALAPPDATA%\\EA SPORTS FC 26\\filesystemcache", "desc": "EA FC 26 文件系统缓存" },
-    { "id": "t2-deadspace-cache",     "tier": 2, "type": "clear", "path": "%USERPROFILE%\\Documents\\Dead Space (2023)\\cache", "desc": "Dead Space 着色器缓存" }
+    { "id": "t2-deadspace-cache",     "tier": 2, "type": "clear", "path": "%USERPROFILE%\\Documents\\Dead Space (2023)\\cache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+
+    { "id": "gpu-nvidia-dxcache",      "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\NVIDIA\\DXCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-nvidia-glcache",      "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\NVIDIA\\GLCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-nvidia-computecache", "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\NVIDIA\\ComputeCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-nvidia-localow-dx",   "tier": 1, "type": "clear", "path": "%USERPROFILE%\\AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\DXCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-nvidia-localow-gl",   "tier": 1, "type": "clear", "path": "%USERPROFILE%\\AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\GLCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-amd-dxcache",         "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\AMD\\DxCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-amd-dxccache",        "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\AMD\\DxcCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-amd-glcache",         "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\AMD\\GLCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-amd-vkcache",         "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\AMD\\VkCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-intel-shadercache",   "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Intel\\ShaderCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "gpu-d3dscache",           "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\D3DSCache", "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "t2-shader-precache",      "tier": 2, "type": "files", "path": "%LOCALAPPDATA%", "filter": "*.ushaderprecache", "recurse": true, "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "t2-shader-precache-pd",   "tier": 2, "type": "files", "path": "%PROGRAMDATA%", "filter": "*.ushaderprecache", "recurse": true, "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "t2-pipeline-cache",       "tier": 2, "type": "files", "path": "%USERPROFILE%\\Documents", "filter": "*PipelineCache*", "recurse": true, "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "t2-farcry-pipelines",     "tier": 2, "type": "files", "path": "%USERPROFILE%\\Documents\\My Games", "filter": "*_pipelines.bin", "recurse": true, "enabled": false, "desc": "着色器缓存（用户要求保留）" },
+    { "id": "t2-pso-cache",            "tier": 2, "type": "files", "path": "%USERPROFILE%\\Saved Games", "filter": "*psoCache*", "recurse": true, "enabled": false, "desc": "着色器缓存（用户要求保留）" }
   ]
 }
