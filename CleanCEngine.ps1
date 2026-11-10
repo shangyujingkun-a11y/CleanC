@@ -41,6 +41,37 @@ function Get-CleanBytes {
     return 0
 }
 
+# Fast recursive file enumeration (.NET API instead of Get-ChildItem): an order of
+# magnitude quicker over AppData-sized trees. Skips reparse points so junctions are
+# never followed, and swallows access-denied per directory instead of aborting.
+function Get-CleanFilesFast {
+    param([string]$Root, [string]$Filter, [bool]$Recurse = $true)
+    $out = New-Object System.Collections.Generic.List[object]
+    if (-not $Filter) { return $out }
+    $stack = New-Object System.Collections.Generic.Stack[string]
+    $stack.Push($Root)
+    while ($stack.Count -gt 0) {
+        $d = $stack.Pop()
+        try {
+            foreach ($f in [System.IO.Directory]::EnumerateFiles($d, $Filter)) {
+                try { $out.Add([System.IO.FileInfo]::new($f)) } catch { }
+            }
+        } catch { }
+        if ($Recurse) {
+            try {
+                foreach ($sd in [System.IO.Directory]::EnumerateDirectories($d)) {
+                    try {
+                        $di = [System.IO.DirectoryInfo]::new($sd)
+                        if ($di.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                        $stack.Push($sd)
+                    } catch { }
+                }
+            } catch { }
+        }
+    }
+    return $out
+}
+
 function Get-CleanFreeBytes {
     param([string]$Drive = 'C:')
     $d = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='{0}'" -f $Drive)
@@ -154,7 +185,7 @@ function Measure-CleanRule {
             $flt = [string]$Rule.filter
             if (-not $flt -or $flt -eq '*' -or $flt -eq '*.*') { continue }
             $rec = ($Rule.recurse -eq $true)
-            $fs = @(Get-ChildItem -LiteralPath $t -Filter $flt -Force -Recurse:$rec -File -ErrorAction SilentlyContinue)
+            $fs = @(Get-CleanFilesFast -Root $t -Filter $flt -Recurse $rec)
             if ($fs.Count -gt 0) { $tot += ($fs | Measure-Object Length -Sum).Sum }
         } elseif ($Rule.type -eq 'keepnewest') {
             $keep = 1
@@ -173,7 +204,7 @@ function Invoke-CleanAction {
     param([string]$Dir, [string]$Type, [string]$Filter, [bool]$Recurse, [int]$Keep)
     $result = @{ Freed = 0.0; Locked = 0 }
     if ($Type -eq 'files') {
-        $fs = @(Get-ChildItem -LiteralPath $Dir -Filter $Filter -Force -Recurse:$Recurse -File -ErrorAction SilentlyContinue)
+        $fs = @(Get-CleanFilesFast -Root $Dir -Filter $Filter -Recurse $Recurse)
         $before = 0
         if ($fs.Count -gt 0) { $before = ($fs | Measure-Object Length -Sum).Sum }
         foreach ($f in $fs) {
@@ -289,7 +320,7 @@ function Invoke-CleanRule {
             $flt = [string]$Rule.filter
             if (-not $flt -or $flt -eq '*' -or $flt -eq '*.*') { $out.Note = 'unsafe filter'; $out.Skipped++; continue }
             $rec = ($Rule.recurse -eq $true)
-            $fs = @(Get-ChildItem -LiteralPath $t -Filter $flt -Force -Recurse:$rec -File -ErrorAction SilentlyContinue)
+            $fs = @(Get-CleanFilesFast -Root $t -Filter $flt -Recurse $rec)
             if ($fs.Count -gt 0) { $before1 = ($fs | Measure-Object Length -Sum).Sum }
         } else {
             $b = Get-CleanBytes $t

@@ -448,6 +448,7 @@ function Update-SelLabel {
     $n = 0
     $mb = 0.0
     foreach ($m in $script:Master) {
+        if ($m.IsGroup) { continue }
         if ($m.Checked) { $n++; $mb += $m.MB }
     }
     $lblSel.Text = ($ui.statusSelected -f $n, [math]::Round($mb / 1024, 2))
@@ -460,14 +461,51 @@ function Render-List {
     $flt = $txtSearch.Text.Trim()
     $arr = @($script:Master)
     if ($flt) {
-        $arr = @($arr | Where-Object { $_.Label -like ('*' + $flt + '*') -or $_.Note -like ('*' + $flt + '*') -or $_.Id -like ('*' + $flt + '*') })
+        $keep = @()
+        foreach ($m in $arr) {
+            if ($m.IsGroup) {
+                $hit = @($m.Children | Where-Object { $_.Label -like ('*' + $flt + '*') -or $_.Id -like ('*' + $flt + '*') })
+                if ($hit.Count -gt 0 -or $m.Label -like ('*' + $flt + '*')) { $keep += $m }
+            } elseif ($m.Label -like ('*' + $flt + '*') -or $m.Note -like ('*' + $flt + '*') -or $m.Id -like ('*' + $flt + '*')) {
+                $keep += $m
+            }
+        }
+        $arr = $keep
     }
     if ($script:SortCol -eq 1) {
         if ($script:SortAsc) { $arr = @($arr | Sort-Object MB) } else { $arr = @($arr | Sort-Object MB -Descending) }
     } else {
         if ($script:SortAsc) { $arr = @($arr | Sort-Object Label) } else { $arr = @($arr | Sort-Object Label -Descending) }
     }
+    if (-not $script:GroupFont) {
+        $script:GroupFont = New-Object System.Drawing.Font($list.Font.FontFamily, $list.Font.Size, [System.Drawing.FontStyle]::Bold)
+    }
     foreach ($m in $arr) {
+        if ($m.IsGroup) {
+            $open = ($m.Expanded -or $flt)
+            $glyph = $ui.glyphClosed
+            if ($open) { $glyph = $ui.glyphOpen }
+            $item = New-Object System.Windows.Forms.ListViewItem(($glyph + ' ' + $m.Label))
+            $null = $item.SubItems.Add($m.SizeTxt)
+            $null = $item.SubItems.Add($m.Note)
+            $item.Tag = $m
+            $item.Checked = $m.Checked
+            $item.Font = $script:GroupFont
+            $list.Items.Add($item) | Out-Null
+            if ($open) {
+                $kids = @($m.Children)
+                if ($flt) { $kids = @($kids | Where-Object { $_.Label -like ('*' + $flt + '*') -or $_.Id -like ('*' + $flt + '*') }) }
+                foreach ($c in $kids) {
+                    $ci = New-Object System.Windows.Forms.ListViewItem(('      ' + $ui.glyphChild + ' ' + $c.Label))
+                    $null = $ci.SubItems.Add($c.SizeTxt)
+                    $null = $ci.SubItems.Add($c.Note)
+                    $ci.Tag = $c
+                    $ci.Checked = $c.Checked
+                    $list.Items.Add($ci) | Out-Null
+                }
+            }
+            continue
+        }
         $item = New-Object System.Windows.Forms.ListViewItem($m.Label)
         $null = $item.SubItems.Add($m.SizeTxt)
         $null = $item.SubItems.Add($m.Note)
@@ -478,6 +516,16 @@ function Render-List {
     $list.EndUpdate()
     $script:Rendering = $false
     Update-SelLabel
+    if ($env:CLEANC_DUMP_LIST) {
+        try {
+            $dump = @()
+            foreach ($it in $list.Items) {
+                $tg = $it.Tag
+                $dump += ('{0}|{1}|{2}|{3}|{4}|{5}' -f $it.Text, $it.SubItems[1].Text, $it.SubItems[2].Text, [bool]$tg.Checked, [bool]$tg.IsGroup, [string]$tg.Id)
+            }
+            $dump | Set-Content -LiteralPath $env:CLEANC_DUMP_LIST -Encoding UTF8
+        } catch { }
+    }
 }
 
 function Get-RulePathLines {
@@ -495,7 +543,7 @@ function Get-RulePathLines {
 function Show-Rows {
     param([switch]$CheckedOnly)
     $rows = @()
-    if ($CheckedOnly) { $rows = @($script:Master | Where-Object { $_.Checked }) } else { $rows = @($script:Master) }
+    if ($CheckedOnly) { $rows = @($script:Master | Where-Object { $_.Checked -and -not $_.IsGroup }) } else { $rows = @($script:Master | Where-Object { -not $_.IsGroup }) }
     if ($rows.Count -eq 0) {
         $null = [System.Windows.Forms.MessageBox]::Show($ui.pathsNone, $ui.pathsTitle, 'OK', 'Information')
         return
@@ -521,7 +569,7 @@ function Export-Report {
     $file = Join-Path $reportDir ('clean-report-' + $stamp + '.csv')
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add('item;sizeMB;tier;type;ruleId;firstPath')
-    foreach ($m in ($script:Master | Sort-Object MB -Descending)) {
+    foreach ($m in ($script:Master | Where-Object { -not $_.IsGroup } | Sort-Object MB -Descending)) {
         $first = ''
         $tp = @(Resolve-CleanTargets -Rule $m.Rule)
         if ($tp.Count -gt 0) { $first = $tp[0] }
@@ -548,6 +596,7 @@ function Do-Scan {
     Set-BarMax $cand.Count
     $i = 0
     $totalMB = 0.0
+    $groupKids = @{}
     foreach ($r in $cand) {
         $i++
         Set-BarVal ([math]::Min($i, $script:BarMax))
@@ -562,10 +611,41 @@ function Do-Scan {
         if ($ui.typeNames.PSObject.Properties[$typeTxt]) { $typeTxt = $ui.typeNames.$typeTxt }
         $note = ('tier {0} | {1}' -f $r.tier, $typeTxt)
         if ($r.enabled -eq $false) { $note = $note + ' | off' }
+        $gid = ''
+        if ($r.PSObject.Properties['group'] -and $r.group) { $gid = [string]$r.group }
+        if ($gid) {
+            # child rows of a group: show where the cache actually lives instead of tier/type
+            $show = [Environment]::ExpandEnvironmentVariables([string]$r.path)
+            $show = $show.Replace($env:USERPROFILE, '~')
+            if ($r.filter) { $show = $show + '\' + [string]$r.filter }
+            $note = $show
+        }
         $checked = $false
         if ([int]$r.tier -eq 1 -and $r.enabled -ne $false -and $m.Known -and $m.MB -gt 0) { $checked = $true }
-        $script:Master += [pscustomobject]@{ Id = $r.id; Rule = $r; Label = $label; MB = [double]$m.MB; SizeTxt = $sizeTxt; Note = $note; Checked = $checked }
+        $row = [pscustomobject]@{ Id = $r.id; Rule = $r; Label = $label; MB = [double]$m.MB; SizeTxt = $sizeTxt; Note = $note; Checked = $checked; IsGroup = $false; GroupId = $gid; Children = $null; Expanded = $false }
+        if ($gid) {
+            if ($m.Known -and $m.MB -gt 0) {
+                if (-not $groupKids.ContainsKey($gid)) { $groupKids[$gid] = New-Object System.Collections.ArrayList }
+                $null = $groupKids[$gid].Add($row)
+            }
+        } else {
+            $script:Master += $row
+        }
         if ($m.Known) { $totalMB += $m.MB }
+    }
+    # one collapsed parent row per group; children only show when it is expanded
+    foreach ($gid in @($groupKids.Keys)) {
+        $kids = @($groupKids[$gid])
+        if ($kids.Count -eq 0) { continue }
+        $sum = 0.0
+        foreach ($k in $kids) { $sum += $k.MB }
+        $g = [pscustomobject]@{
+            Id = ('group-' + $gid); Rule = $null; Label = $ui.groupShaders; MB = $sum
+            SizeTxt = ('{0:N1} MB' -f $sum); Note = ($ui.groupNote -f $kids.Count)
+            Checked = $false; IsGroup = $true; GroupId = $gid; Children = $kids
+            Expanded = ($env:CLEANC_EXPAND_GROUPS -eq '1')
+        }
+        $script:Master = @($g) + $script:Master
     }
     Render-List
     Set-BarVal 0
@@ -574,7 +654,7 @@ function Do-Scan {
 }
 
 function Do-Clean {
-    $sel = @($script:Master | Where-Object { $_.Checked })
+    $sel = @($script:Master | Where-Object { $_.Checked -and -not $_.IsGroup })
     if ($sel.Count -eq 0) { return }
     $totalMB = 0.0
     foreach ($m in $sel) { $totalMB += $m.MB }
@@ -657,8 +737,44 @@ $list.Add_ItemChecked({
         if ($script:Rendering) { return }
         try {
             $m = $_.Item.Tag
-            if ($m) { $m.Checked = $_.Item.Checked }
-            Update-SelLabel
+            if (-not $m) { return }
+            $script:Rendering = $true
+            if ($m.IsGroup) {
+                $v = [bool]$_.Item.Checked
+                $m.Checked = $v
+                foreach ($c in @($m.Children)) { $c.Checked = $v }
+                foreach ($it in $list.Items) {
+                    if ($it.Tag -and -not $it.Tag.IsGroup -and [string]$it.Tag.GroupId -eq [string]$m.GroupId) { $it.Checked = $v }
+                }
+            } else {
+                $m.Checked = [bool]$_.Item.Checked
+                $gid = [string]$m.GroupId
+                if ($gid) {
+                    $g = @($script:Master | Where-Object { $_.IsGroup -and [string]$_.GroupId -eq $gid }) | Select-Object -First 1
+                    if ($g) {
+                        $all = $true
+                        foreach ($c in @($g.Children)) { if (-not $c.Checked) { $all = $false; break } }
+                        $g.Checked = $all
+                        foreach ($it in $list.Items) {
+                            if ($it.Tag -and $it.Tag.IsGroup -and [string]$it.Tag.GroupId -eq $gid) { $it.Checked = $all }
+                        }
+                    }
+                }
+            }
+        } catch { } finally { $script:Rendering = $false }
+        Update-SelLabel
+    })
+
+$list.Add_MouseClick({
+        try {
+            $hit = $list.GetItemAt($_.X, $_.Y)
+            if (-not $hit -or -not $hit.Tag -or -not $hit.Tag.IsGroup) { return }
+            if (($_.X - $hit.Bounds.Left) -lt 26) { return }
+            $hit.Tag.Expanded = (-not [bool]$hit.Tag.Expanded)
+            $top = 0
+            if ($list.TopItem) { $top = $list.TopItem.Index }
+            Render-List
+            if ($top -gt 0 -and $top -lt $list.Items.Count) { $list.EnsureVisible($top) }
         } catch { }
     })
 $list.Add_ColumnClick({
