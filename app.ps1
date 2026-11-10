@@ -13,6 +13,16 @@ param([string]$Root = '', [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+try {
+    Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class DwmDark {
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+}
+"@
+} catch { }
 
 # --- resolve the application folder: must work both as a .ps1 and as a PS2EXE-compiled exe ---
 $script:StartLog = Join-Path $env:TEMP 'cleanc-start.log'
@@ -79,15 +89,21 @@ $script:SortAsc = $false
 
 function Get-Settings {
     $s = Load-Utf8Json -File $setPath
-    $out = @{ tier2 = $false; showDisabled = $false }
+    $out = @{ tier2 = $false; showDisabled = $false; theme = 'auto' }
     if ($s) {
         if ($s.tier2 -eq $true) { $out.tier2 = $true }
         if ($s.showDisabled -eq $true) { $out.showDisabled = $true }
+        if ($s.theme) { $out.theme = [string]$s.theme }
     }
     return $out
 }
 function Save-Settings {
-    $o = [pscustomobject]@{ tier2 = $chkTier2.Checked; showDisabled = $chkShowDisabled.Checked }
+    $token = 'auto'
+    if ($cboTheme) {
+        if ($cboTheme.SelectedIndex -eq 1) { $token = 'light' }
+        elseif ($cboTheme.SelectedIndex -eq 2) { $token = 'dark' }
+    }
+    $o = [pscustomobject]@{ tier2 = $chkTier2.Checked; showDisabled = $chkShowDisabled.Checked; theme = $token }
     ($o | ConvertTo-Json) | Set-Content -LiteralPath $setPath -Encoding UTF8
 }
 
@@ -102,7 +118,9 @@ $form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
 $panel = New-Object System.Windows.Forms.Panel
 $panel.Dock = 'Top'
 $panel.Height = 120
-$form.Controls.Add($panel)
+# NOTE: added to the form only AFTER the list. WinForms applies docking in reverse
+# z-order (first added = docked last), so a Fill control added after a Top panel
+# swallows the whole client area and the panel is painted over the first rows.
 
 $lblFree = New-Object System.Windows.Forms.Label
 $lblFree.Location = New-Object System.Drawing.Point(12, 10)
@@ -187,8 +205,25 @@ $panel.Controls.Add($chkTier2)
 $chkShowDisabled = New-Object System.Windows.Forms.CheckBox
 $chkShowDisabled.Text = $ui.chkShowDisabled
 $chkShowDisabled.Location = New-Object System.Drawing.Point(662, 80)
-$chkShowDisabled.Size = New-Object System.Drawing.Size(240, 24)
+$chkShowDisabled.Size = New-Object System.Drawing.Size(210, 24)
 $panel.Controls.Add($chkShowDisabled)
+
+$lblTheme = New-Object System.Windows.Forms.Label
+$lblTheme.Text = $ui.lblTheme
+$lblTheme.Location = New-Object System.Drawing.Point(876, 84)
+$lblTheme.Size = New-Object System.Drawing.Size(38, 20)
+$panel.Controls.Add($lblTheme)
+
+$cboTheme = New-Object System.Windows.Forms.ComboBox
+$cboTheme.DropDownStyle = 'DropDownList'
+$cboTheme.Location = New-Object System.Drawing.Point(914, 80)
+$cboTheme.Size = New-Object System.Drawing.Size(110, 24)
+[void]$cboTheme.Items.Add($ui.themeAuto)
+[void]$cboTheme.Items.Add($ui.themeLight)
+[void]$cboTheme.Items.Add($ui.themeDark)
+$cboTheme.SelectedIndex = 0
+$cboTheme.FlatStyle = 'Flat'
+$panel.Controls.Add($cboTheme)
 
 $list = New-Object System.Windows.Forms.ListView
 $list.Dock = 'Fill'
@@ -201,6 +236,7 @@ $null = $list.Columns.Add($ui.colItem, 500)
 $null = $list.Columns.Add($ui.colSize, 120)
 $null = $list.Columns.Add($ui.colNote, 380)
 $form.Controls.Add($list)
+$form.Controls.Add($panel)
 try {
     $list.GetType().GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'Instance,NonPublic').SetValue($list, $true)
 } catch { }
@@ -217,11 +253,186 @@ $lblStatus.Text = $ui.statusReady
 $lblStatus.AutoSize = $false
 $lblStatus.Width = 800
 $status.Items.Add($lblStatus) | Out-Null
-$bar = New-Object System.Windows.Forms.ProgressBar
+# native ProgressBar always paints light grey, which looks broken on a dark theme.
+$script:BarMax = 1
+$script:BarVal = 0
+$script:BarBack = [System.Drawing.Color]::FromArgb(255, 51, 51, 51)
+$script:BarFill = [System.Drawing.Color]::FromArgb(255, 0, 120, 215)
+$bar = New-Object System.Windows.Forms.Panel
 $bar.Width = 220
-$bar.Height = 16
+$bar.Height = 14
+$bar.Add_Paint({
+        param($sender, $e)
+        $e.Graphics.Clear($script:BarBack)
+        if ($script:BarMax -gt 0 -and $script:BarVal -gt 0) {
+            $w = [int](($sender.Width - 2) * ($script:BarVal / $script:BarMax))
+            if ($w -gt 0) {
+                $br = New-Object System.Drawing.SolidBrush($script:BarFill)
+                $e.Graphics.FillRectangle($br, 1, 1, $w, ($sender.Height - 3))
+                $br.Dispose()
+            }
+        }
+    })
 $null = $status.Items.Add((New-Object System.Windows.Forms.ToolStripControlHost($bar)))
 $form.Controls.Add($status)
+
+# docking note: the list is added to the form BEFORE the panel / status strip on purpose.
+
+# ---------------------------------------------------------------- theme
+$script:ThemeApplied = $false
+$script:LastDark = $null
+$script:ComboBack = [System.Drawing.Color]::White
+$script:ComboText = [System.Drawing.Color]::Black
+$script:HeadColor = [System.Drawing.SystemColors]::Control
+$script:BorderColor = [System.Drawing.SystemColors]::ControlDark
+$script:TextColor = [System.Drawing.SystemColors]::ControlText
+
+function CColor { param([string]$Hex) return [System.Drawing.ColorTranslator]::FromHtml($Hex) }
+
+function Get-SystemDark {
+    try {
+        $v = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name 'AppsUseLightTheme' -ErrorAction Stop).AppsUseLightTheme
+        return ([int]$v -eq 0)
+    } catch { return $false }
+}
+
+function Get-ThemePalette {
+    param([bool]$Dark)
+    if ($Dark) {
+        return @{ bg = '#1f1f1f'; panel = '#262626'; field = '#2b2b2b'; fg = '#e6e6e6'; muted = '#9e9e9e'; border = '#4a4a4a'; btn = '#333333'; btnHover = '#3f3f3f'; sel = '#0e639c'; head = '#343434'; log = '#171717' }
+    }
+    return @{ bg = '#f0f0f0'; panel = '#fafafa'; field = '#ffffff'; fg = '#1a1a1a'; muted = '#666666'; border = '#c8c8c8'; btn = '#e8e8e8'; btnHover = '#f2f2f2'; sel = '#0078d7'; head = '#e8e8e8'; log = '#ffffff' }
+}
+
+function Apply-Theme {
+    param([switch]$Force)
+    try {
+        $idx = 0
+        if ($cboTheme) { $idx = [int]$cboTheme.SelectedIndex }
+        $dark = $false
+        if ($idx -eq 2) { $dark = $true }
+        elseif ($idx -eq 1) { $dark = $false }
+        else { $dark = Get-SystemDark }
+        if (-not $Force -and $script:ThemeApplied -and $script:LastDark -eq $dark) { return }
+        $script:LastDark = $dark
+        $script:ThemeApplied = $true
+
+        $p = Get-ThemePalette -Dark $dark
+        $cBg = CColor $p.bg; $cPanel = CColor $p.panel; $cField = CColor $p.field
+        $cFg = CColor $p.fg; $cBtn = CColor $p.btn; $cBorder = CColor $p.border
+
+        $script:HeadColor = CColor $p.head
+        $script:BorderColor = CColor $p.border
+        $script:TextColor = CColor $p.fg
+
+        $form.BackColor = $cBg
+        $form.ForeColor = $cFg
+        $panel.BackColor = $cPanel
+
+        foreach ($l in @($lblFree, $lblAdmin, $lblSel, $lblSearch, $lblTheme)) {
+            $l.BackColor = $cPanel; $l.ForeColor = $cFg
+        }
+        foreach ($b in @($btnScan, $btnClean, $btnAll, $btnNone, $btnPaths, $btnExport, $btnLog, $btnElevate)) {
+            $b.FlatStyle = 'Flat'
+            $b.BackColor = $cBtn
+            $b.ForeColor = $cFg
+            $b.FlatAppearance.BorderColor = $cBorder
+            $b.FlatAppearance.MouseOverBackColor = (CColor $p.btnHover)
+        }
+        $txtSearch.BackColor = $cField
+        $txtSearch.ForeColor = $cFg
+        $txtSearch.BorderStyle = 'FixedSingle'
+
+        foreach ($c in @($chkTier2, $chkShowDisabled)) {
+            $c.BackColor = $cPanel; $c.ForeColor = $cFg
+        }
+        $cboTheme.BackColor = $cField
+        $cboTheme.ForeColor = $cFg
+        $script:ComboBack = $cField
+        $script:ComboText = $cFg
+        $cboTheme.Invalidate()
+
+        $list.BackColor = $cField
+        $list.ForeColor = $cFg
+        $list.Invalidate()
+
+        $status.BackColor = $cPanel
+        $status.ForeColor = $cFg
+        $lblStatus.ForeColor = $cFg
+
+        $menu.BackColor = $cPanel
+        $menu.ForeColor = $cFg
+        foreach ($it in $menu.Items) { $it.BackColor = $cPanel; $it.ForeColor = $cFg }
+
+        # window title bar (Win10 2004+ / Win11)
+        try {
+            $v = 0
+            if ($dark) { $v = 1 }
+            [void][DwmDark]::DwmSetWindowAttribute($form.Handle, 20, [ref]$v, 4)
+        } catch { }
+
+        # themed progress bar colours
+        if ($dark) {
+            $script:BarBack = CColor '#333333'
+            $script:BarFill = CColor '#0e639c'
+        } else {
+            $script:BarBack = CColor '#e8e8e8'
+            $script:BarFill = CColor '#0078d7'
+        }
+        $bar.Invalidate()
+    } catch {
+        Log-Start ('theme error: ' + $_.Exception.Message)
+    }
+}
+
+$list.OwnerDraw = $true
+$list.Add_DrawColumnHeader({
+        param($sender, $e)
+        try {
+            $e.DrawDefault = $false
+            $g = $e.Graphics
+            $r = $e.Bounds
+            $br = New-Object System.Drawing.SolidBrush($script:HeadColor)
+            $g.FillRectangle($br, $r)
+            $br.Dispose()
+            $pen = New-Object System.Drawing.Pen($script:BorderColor)
+            $g.DrawLine($pen, $r.Left, ($r.Bottom - 1), $r.Right, ($r.Bottom - 1))
+            $pen.Dispose()
+            $sf = New-Object System.Drawing.StringFormat
+            $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+            $rect = New-Object System.Drawing.RectangleF(($r.X + 8), $r.Y, ($r.Width - 12), $r.Height)
+            $tb = New-Object System.Drawing.SolidBrush($script:TextColor)
+            $g.DrawString($e.Header.Text, $sender.Font, $tb, $rect, $sf)
+            $tb.Dispose()
+            $sf.Dispose()
+        } catch { $e.DrawDefault = $true }
+    })
+$list.Add_DrawItem({ param($sender, $e) $e.DrawDefault = $true })
+$list.Add_DrawSubItem({ param($sender, $e) $e.DrawDefault = $true })
+
+$themeTimer = New-Object System.Windows.Forms.Timer
+$themeTimer.Interval = 3000
+$themeTimer.Add_Tick({ if ($cboTheme.SelectedIndex -eq 0) { Apply-Theme } })
+$themeTimer.Start()
+
+function Fit-Columns {
+    try {
+        $w = $list.ClientSize.Width - 620
+        if ($w -lt 120) { $w = 120 }
+        if ($list.Columns.Count -ge 3 -and $list.Columns[2].Width -ne $w) { $list.Columns[2].Width = $w }
+    } catch { }
+}
+
+function Set-BarMax {
+    param([int]$Max)
+    $script:BarMax = [math]::Max($Max, 1)
+    $bar.Invalidate()
+}
+function Set-BarVal {
+    param([int]$Val)
+    $script:BarVal = $Val
+    $bar.Invalidate()
+}
 
 function Update-FreeLabel {
     $free = Get-CleanFreeBytes -Drive 'C:'
@@ -333,12 +544,12 @@ function Do-Scan {
         if (-not ($tiers -contains [int]$r.tier)) { continue }
         $cand += $r
     }
-    $bar.Maximum = [math]::Max($cand.Count, 1)
+    Set-BarMax $cand.Count
     $i = 0
     $totalMB = 0.0
     foreach ($r in $cand) {
         $i++
-        $bar.Value = [math]::Min($i, $bar.Maximum)
+        Set-BarVal ([math]::Min($i, $script:BarMax))
         $label = [string]$r.desc
         if (-not $label) { $label = [string]$r.id }
         $lblStatus.Text = ($ui.statusScanning -f $label)
@@ -356,7 +567,7 @@ function Do-Scan {
         if ($m.Known) { $totalMB += $m.MB }
     }
     Render-List
-    $bar.Value = 0
+    Set-BarVal 0
     $lblStatus.Text = ($ui.statusDoneScan -f $cand.Count, ([math]::Round($totalMB / 1024, 2)))
     $btnScan.Enabled = $true
 }
@@ -371,7 +582,7 @@ function Do-Clean {
 
     $btnClean.Enabled = $false
     $btnScan.Enabled = $false
-    $bar.Maximum = [math]::Max($sel.Count, 1)
+    Set-BarMax $sel.Count
     $i = 0
     $freedMB = 0.0
     $locked = 0
@@ -381,7 +592,7 @@ function Do-Clean {
     $lines.Add(('free before: {0:N2} GB' -f $beforeGB))
     foreach ($m in $sel) {
         $i++
-        $bar.Value = [math]::Min($i, $bar.Maximum)
+        Set-BarVal ([math]::Min($i, $script:BarMax))
         $lblStatus.Text = ($ui.statusCleaning -f $m.Label)
         [System.Windows.Forms.Application]::DoEvents()
         try {
@@ -405,7 +616,7 @@ function Do-Clean {
     $lines | Add-Content -LiteralPath $logPath -Encoding UTF8
     Add-Content -LiteralPath $logPath -Value '' -Encoding UTF8
     Render-List
-    $bar.Value = 0
+    Set-BarVal 0
     $lblStatus.Text = ($ui.statusDoneClean -f ([math]::Round(($afterGB - $beforeGB), 2)))
     Update-FreeLabel
     $btnClean.Enabled = $true
@@ -414,8 +625,8 @@ function Do-Clean {
     $null = [System.Windows.Forms.MessageBox]::Show($msg, $ui.doneTitle, 'OK', 'Information')
 }
 
-$btnScan.Add_Click({ try { Do-Scan } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
-$btnClean.Add_Click({ try { Do-Clean } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
+$btnScan.Add_Click({ try { Do-Scan } catch { Log-Start ('scan error: ' + $_.Exception.Message + ' | ' + $_.ScriptStackTrace); [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
+$btnClean.Add_Click({ try { Do-Clean } catch { Log-Start ('clean error: ' + $_.Exception.Message + ' | ' + $_.ScriptStackTrace); [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
 $btnAll.Add_Click({ foreach ($m in $script:Master) { $m.Checked = $true }; Render-List })
 $btnNone.Add_Click({ foreach ($m in $script:Master) { $m.Checked = $false }; Render-List })
 $btnPaths.Add_Click({ try { Show-Rows -CheckedOnly } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
@@ -435,9 +646,12 @@ $btnElevate.Add_Click({
     })
 if ($isAdmin) { $btnElevate.Enabled = $false }
 
+$form.Add_Shown({ Fit-Columns })
+$form.Add_Resize({ Fit-Columns })
 $txtSearch.Add_TextChanged({ try { Render-List } catch { } })
 $chkTier2.Add_CheckedChanged({ Save-Settings })
 $chkShowDisabled.Add_CheckedChanged({ Save-Settings })
+$cboTheme.Add_SelectedIndexChanged({ Apply-Theme -Force; Save-Settings })
 $list.Add_ItemChecked({
         if ($script:Rendering) { return }
         try {
@@ -481,6 +695,10 @@ $form.Add_FormClosing({ try { Save-Settings } catch { } })
 $st = Get-Settings
 $chkTier2.Checked = $st.tier2
 $chkShowDisabled.Checked = $st.showDisabled
+if ($st.theme -eq 'light') { $cboTheme.SelectedIndex = 1 }
+elseif ($st.theme -eq 'dark') { $cboTheme.SelectedIndex = 2 }
+else { $cboTheme.SelectedIndex = 0 }
+Apply-Theme -Force
 Update-FreeLabel
 Update-SelLabel
 
