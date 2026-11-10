@@ -112,6 +112,13 @@ function Save-Settings {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = $ui.title
+try {
+    $verFile = Join-Path $here 'version.txt'
+    if (Test-Path -LiteralPath $verFile) {
+        $verTxt = ([string](Get-Content -LiteralPath $verFile -Raw)).Trim()
+        if ($verTxt) { $form.Text = ($form.Text + '  ' + $verTxt) }
+    }
+} catch { }
 $form.Size = New-Object System.Drawing.Size(1060, 700)
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)

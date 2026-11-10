@@ -2,10 +2,15 @@
 #   powershell -NoProfile -File make-zip.ps1            # zip what is in dist\
 #   powershell -NoProfile -File make-zip.ps1 -Build     # run build-exe.ps1 first
 [CmdletBinding()]
-param([switch]$Build, [string]$Version = 'v1.1')
+param([switch]$Build, [string]$Version = '')
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Definition
+if (-not $Version) {
+    $vf = Join-Path $here 'version.txt'
+    if (Test-Path -LiteralPath $vf) { $Version = ([string](Get-Content -LiteralPath $vf -Raw)).Trim() }
+    if (-not $Version) { $Version = 'v0.0' }
+}
 $dist = Join-Path $here 'dist'
 $outZip = Join-Path (Split-Path -Parent $here) ('CleanC-' + $Version + '-dist.zip')
 

@@ -13,7 +13,7 @@
 param(
     [switch]$Zip,
     [switch]$Push,
-    [string]$Version = 'v1.1',
+    [string]$Version = '',
     [string]$Message = ''
 )
 
@@ -32,7 +32,9 @@ $check = $LASTEXITCODE
 if ($Zip) {
     Write-Host ''
     Write-Host '########## STEP 3/4   release zip ##########' -ForegroundColor Cyan
-    & (Join-Path $here 'make-zip.ps1') -Version $Version
+    $zipArgs = @{}
+    if ($Version) { $zipArgs['Version'] = $Version }
+    & (Join-Path $here 'make-zip.ps1') @zipArgs
 } else {
     Write-Host ''
     Write-Host '########## STEP 3/4   skipped (no -Zip) ##########' -ForegroundColor DarkGray
