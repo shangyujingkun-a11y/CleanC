@@ -81,6 +81,7 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 
 $flagTest = Join-Path $here 'selftest.flag'
 if (Test-Path -LiteralPath $flagTest) { $SelfTest = [switch]$true }
+Log-Start ('selftest flag found: ' + $SelfTest + '  (' + $flagTest + ')')
 
 $script:Master = @()
 $script:Rendering = $false
@@ -703,13 +704,18 @@ Update-FreeLabel
 Update-SelLabel
 
 if ($SelfTest) {
+    Log-Start 'selftest: building result'
     $script:Master += [pscustomobject]@{ Id = 'selftest'; Rule = $rules[0]; Label = 'selftest'; MB = 12.5; SizeTxt = '12.5 MB'; Note = 'tier 1'; Checked = $true }
+    Log-Start 'selftest: master added'
     Render-List
+    Log-Start 'selftest: rendered'
     $n = 0
     foreach ($r in $rules) { $n++ }
-    Write-Host ($ui.selfTestOk + ' rules=' + $n + ' rows=' + $list.Items.Count + ' columns=' + $list.Columns.Count + ' admin=' + $isAdmin + ' sel=' + $lblSel.Text)
+    Log-Start ('selftest: counted ' + $n)
     ('selftest ok rules=' + $n + ' rows=' + $list.Items.Count + ' columns=' + $list.Columns.Count + ' admin=' + $isAdmin + ' when=' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')) | Set-Content -LiteralPath (Join-Path $here 'selftest-result.txt') -Encoding UTF8
+    Log-Start 'selftest: result written'
     if (Test-Path -LiteralPath $flagTest) { Remove-Item -LiteralPath $flagTest -Force }
+    Log-Start 'selftest: done, exiting'
     $form.Dispose()
     exit 0
 }
