@@ -8,7 +8,7 @@
   PowerShell 5.1 never mis-decodes it.
 #>
 [CmdletBinding()]
-param([string]$Root = '', [switch]$SelfTest)
+param([string]$Root = '', [switch]$SelfTest, [switch]$ShaderDialog)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -187,6 +187,12 @@ $btnLog.Location = New-Object System.Drawing.Point(632, 38)
 $btnLog.Size = New-Object System.Drawing.Size(100, 28)
 $panel.Controls.Add($btnLog)
 
+$btnShader = New-Object System.Windows.Forms.Button
+$btnShader.Text = $ui.btnShader
+$btnShader.Location = New-Object System.Drawing.Point(740, 38)
+$btnShader.Size = New-Object System.Drawing.Size(120, 28)
+$panel.Controls.Add($btnShader)
+
 $btnElevate = New-Object System.Windows.Forms.Button
 $btnElevate.Text = $ui.btnElevate
 $btnElevate.Location = New-Object System.Drawing.Point(870, 38)
@@ -340,7 +346,7 @@ function Apply-Theme {
         foreach ($l in @($lblFree, $lblAdmin, $lblSel, $lblSearch, $lblTheme)) {
             $l.BackColor = $cPanel; $l.ForeColor = $cFg
         }
-        foreach ($b in @($btnScan, $btnClean, $btnAll, $btnNone, $btnPaths, $btnExport, $btnLog, $btnElevate)) {
+        foreach ($b in @($btnScan, $btnClean, $btnAll, $btnNone, $btnPaths, $btnExport, $btnLog, $btnShader, $btnElevate)) {
             $b.FlatStyle = 'Flat'
             $b.BackColor = $cBtn
             $b.ForeColor = $cFg
@@ -713,8 +719,220 @@ function Do-Clean {
     $null = [System.Windows.Forms.MessageBox]::Show($msg, $ui.doneTitle, 'OK', 'Information')
 }
 
+# Attach the themed header to any ListView (items stay native, the header needs owner-draw).
+function Set-ListHeaderTheme {
+    param($ListView)
+    $ListView.OwnerDraw = $true
+    $ListView.Add_DrawColumnHeader({
+            param($sender, $e)
+            try {
+                $e.DrawDefault = $false
+                $g = $e.Graphics
+                $r = $e.Bounds
+                $br = New-Object System.Drawing.SolidBrush($script:HeadColor)
+                $g.FillRectangle($br, $r)
+                $br.Dispose()
+                $pen = New-Object System.Drawing.Pen($script:BorderColor)
+                $g.DrawLine($pen, $r.Left, ($r.Bottom - 1), $r.Right, ($r.Bottom - 1))
+                $pen.Dispose()
+                $sf = New-Object System.Drawing.StringFormat
+                $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+                $rect = New-Object System.Drawing.RectangleF(($r.X + 8), $r.Y, ($r.Width - 12), $r.Height)
+                $tb = New-Object System.Drawing.SolidBrush($script:TextColor)
+                $g.DrawString($e.Header.Text, $sender.Font, $tb, $rect, $sf)
+                $tb.Dispose()
+                $sf.Dispose()
+            } catch { $e.DrawDefault = $true }
+        })
+    $ListView.Add_DrawItem({ param($sender, $e) $e.DrawDefault = $true })
+    $ListView.Add_DrawSubItem({ param($sender, $e) $e.DrawDefault = $true })
+}
+
+function Show-ShaderDialog {
+    $pal = Get-ThemePalette -Dark ([bool]$script:LastDark)
+    $cBg = CColor $pal.bg; $cField = CColor $pal.field; $cFg = CColor $pal.fg
+    $cBtn = CColor $pal.btn; $cBorder = CColor $pal.border
+
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = [string]$ui.dlgShaderTitle
+    $dlg.ClientSize = New-Object System.Drawing.Size(880, 436)
+    $dlg.StartPosition = 'CenterParent'
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox = $false
+    $dlg.MinimizeBox = $false
+    $dlg.BackColor = $cBg
+    $dlg.ForeColor = $cFg
+    $dlg.Font = $form.Font
+
+    $lv = New-Object System.Windows.Forms.ListView
+    $lv.View = 'Details'
+    $lv.CheckBoxes = $true
+    $lv.FullRowSelect = $true
+    $lv.GridLines = $false
+    $lv.HideSelection = $false
+    $lv.Location = New-Object System.Drawing.Point(12, 12)
+    $lv.Size = New-Object System.Drawing.Size(856, 300)
+    $lv.BackColor = $cField
+    $lv.ForeColor = $cFg
+    $null = $lv.Columns.Add([string]$ui.colCache, 130)
+    $null = $lv.Columns.Add([string]$ui.colState, 100)
+    $null = $lv.Columns.Add([string]$ui.colSize, 100)
+    $null = $lv.Columns.Add([string]$ui.colWhere, 520)
+    $dlg.Controls.Add($lv)
+    Set-ListHeaderTheme -ListView $lv
+
+    $lblTarget = New-Object System.Windows.Forms.Label
+    $lblTarget.Text = [string]$ui.lblTarget
+    $lblTarget.Location = New-Object System.Drawing.Point(12, 330)
+    $lblTarget.Size = New-Object System.Drawing.Size(92, 22)
+    $lblTarget.BackColor = $cBg
+    $lblTarget.ForeColor = $cFg
+    $dlg.Controls.Add($lblTarget)
+
+    $txtTarget = New-Object System.Windows.Forms.TextBox
+    $txtTarget.Location = New-Object System.Drawing.Point(106, 327)
+    $txtTarget.Size = New-Object System.Drawing.Size(636, 24)
+    $txtTarget.BackColor = $cField
+    $txtTarget.ForeColor = $cFg
+    $txtTarget.BorderStyle = 'FixedSingle'
+    $txtTarget.ReadOnly = $true
+    $dlg.Controls.Add($txtTarget)
+
+    $btnPick = New-Object System.Windows.Forms.Button
+    $btnPick.Text = [string]$ui.btnPickFolder
+    $btnPick.Location = New-Object System.Drawing.Point(752, 325)
+    $btnPick.Size = New-Object System.Drawing.Size(116, 28)
+    $dlg.Controls.Add($btnPick)
+
+    $lblMsg = New-Object System.Windows.Forms.Label
+    $lblMsg.Text = ''
+    $lblMsg.Location = New-Object System.Drawing.Point(12, 360)
+    $lblMsg.Size = New-Object System.Drawing.Size(856, 22)
+    $lblMsg.BackColor = $cBg
+    $lblMsg.ForeColor = $cFg
+    $dlg.Controls.Add($lblMsg)
+
+    $chkMerge = New-Object System.Windows.Forms.CheckBox
+    $chkMerge.Text = [string]$ui.chkMerge
+    $chkMerge.Location = New-Object System.Drawing.Point(12, 392)
+    $chkMerge.Size = New-Object System.Drawing.Size(420, 24)
+    $chkMerge.Checked = $true
+    $chkMerge.BackColor = $cBg
+    $chkMerge.ForeColor = $cFg
+    $dlg.Controls.Add($chkMerge)
+
+    $btnGo = New-Object System.Windows.Forms.Button
+    $btnGo.Text = [string]$ui.btnStartMove
+    $btnGo.Location = New-Object System.Drawing.Point(612, 392)
+    $btnGo.Size = New-Object System.Drawing.Size(140, 30)
+    $dlg.Controls.Add($btnGo)
+
+    $btnClose = New-Object System.Windows.Forms.Button
+    $btnClose.Text = [string]$ui.btnCloseDlg
+    $btnClose.Location = New-Object System.Drawing.Point(762, 392)
+    $btnClose.Size = New-Object System.Drawing.Size(106, 30)
+    $dlg.Controls.Add($btnClose)
+
+    foreach ($b in @($btnPick, $btnGo, $btnClose)) {
+        $b.FlatStyle = 'Flat'
+        $b.BackColor = $cBtn
+        $b.ForeColor = $cFg
+        $b.FlatAppearance.BorderColor = $cBorder
+        $b.FlatAppearance.MouseOverBackColor = (CColor $pal.btnHover)
+    }
+
+    $script:ShLv = $lv; $script:ShTxt = $txtTarget; $script:ShMsg = $lblMsg
+    $script:ShGo = $btnGo; $script:ShPick = $btnPick; $script:ShMerge = $chkMerge
+
+    $script:ShRefresh = {
+        $script:ShLv.Items.Clear()
+        $common = ''
+        foreach ($s in @(Get-CleanShaderCacheState)) {
+            $st = [string]$ui.stMissing
+            if ($s.Exists -and $s.IsLink) { $st = [string]$ui.stLinked }
+            elseif ($s.Exists) { $st = [string]$ui.stLocal }
+            $where = $s.Path
+            if ($s.IsLink -and $s.Target) {
+                $where = $s.Target
+                $par = Split-Path -Parent $s.Target
+                if ($par -and -not $common) { $common = $par }
+            }
+            $it = New-Object System.Windows.Forms.ListViewItem([string]$s.Name)
+            $null = $it.SubItems.Add($st)
+            $null = $it.SubItems.Add(('{0:N1} MB' -f $s.MB))
+            $null = $it.SubItems.Add($where)
+            $it.Tag = [string]$s.Name
+            $it.Checked = ($s.Exists -and -not $s.IsLink)
+            $null = $script:ShLv.Items.Add($it)
+        }
+        if (-not $script:ShTxt.Text) {
+            if ($common) { $script:ShTxt.Text = $common } else { $script:ShTxt.Text = 'D:\' }
+        }
+        $script:ShMsg.Text = [string]$ui.shaderHint
+    }
+
+    $btnPick.Add_Click({
+            try {
+                $fb = New-Object System.Windows.Forms.FolderBrowserDialog
+                $fb.Description = [string]$ui.pickFolderDesc
+                if ($script:ShTxt.Text) { $fb.SelectedPath = $script:ShTxt.Text }
+                if ($fb.ShowDialog() -eq 'OK') { $script:ShTxt.Text = $fb.SelectedPath }
+            } catch { }
+        })
+
+    $btnGo.Add_Click({
+            $tgt = $script:ShTxt.Text.Trim()
+            if (-not $tgt) { return }
+            $names = @()
+            foreach ($it in $script:ShLv.CheckedItems) { if ($it.Tag) { $names += [string]$it.Tag } }
+            if ($names.Count -eq 0) {
+                $null = [System.Windows.Forms.MessageBox]::Show([string]$ui.moveNothing, $ui.dlgShaderTitle, 'OK', 'Information')
+                return
+            }
+            $ans = [System.Windows.Forms.MessageBox]::Show(($ui.moveConfirm -f $tgt, $names.Count), $ui.dlgShaderTitle, 'YesNo', 'Question')
+            if ($ans -ne 'Yes') { return }
+            $script:ShGo.Enabled = $false
+            $script:ShPick.Enabled = $false
+            $script:ShMsg.Text = [string]$ui.moving
+            [System.Windows.Forms.Application]::DoEvents()
+            try {
+                $lines = New-Object System.Collections.Generic.List[string]
+                $moveArgs = @{ TargetRoot = $tgt; Only = $names; Apply = $true }
+                if ($script:ShMerge.Checked) { $moveArgs['Merge'] = $true }
+                foreach ($r in @(Move-CleanShaderCache @moveArgs)) {
+                    $st = [string]$ui.stFailed
+                    if ($r.Status -eq 'moved') { $st = [string]$ui.stMoved }
+                    elseif ($r.Status -eq 'already') { $st = [string]$ui.stAlready }
+                    elseif ($r.Status -eq 'skipped') { $st = [string]$ui.stSkipped }
+                    $msg = ('{0}  [{1}]  {2}' -f $r.Name, $st, $r.Message)
+                    $lines.Add($msg)
+                }
+                & $script:ShRefresh
+                $script:ShMsg.Text = [string]$ui.movingDone
+                $null = [System.Windows.Forms.MessageBox]::Show(($lines -join "`r`n"), $ui.dlgShaderTitle, 'OK', 'Information')
+            } catch {
+                Log-Start ('shader move error: ' + $_.Exception.Message)
+                $null = [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error')
+            }
+            $script:ShGo.Enabled = $true
+            $script:ShPick.Enabled = $true
+        })
+
+    $btnClose.Add_Click({ $dlg.Close() })
+    try {
+        $v = 0
+        if ($script:LastDark) { $v = 1 }
+        [void][DwmDark]::DwmSetWindowAttribute($dlg.Handle, 20, [ref]$v, 4)
+    } catch { }
+
+    & $script:ShRefresh
+    $null = $dlg.ShowDialog($form)
+    $dlg.Dispose()
+}
+
 $btnScan.Add_Click({ try { Do-Scan } catch { Log-Start ('scan error: ' + $_.Exception.Message + ' | ' + $_.ScriptStackTrace); [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
 $btnClean.Add_Click({ try { Do-Clean } catch { Log-Start ('clean error: ' + $_.Exception.Message + ' | ' + $_.ScriptStackTrace); [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
+$btnShader.Add_Click({ try { Show-ShaderDialog } catch { Log-Start ('shader dialog error: ' + $_.Exception.Message + ' | ' + $_.ScriptStackTrace); [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
 $btnAll.Add_Click({ foreach ($m in $script:Master) { $m.Checked = $true }; Render-List })
 $btnNone.Add_Click({ foreach ($m in $script:Master) { $m.Checked = $false }; Render-List })
 $btnPaths.Add_Click({ try { Show-Rows -CheckedOnly } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
@@ -734,7 +952,12 @@ $btnElevate.Add_Click({
     })
 if ($isAdmin) { $btnElevate.Enabled = $false }
 
-$form.Add_Shown({ Fit-Columns })
+$form.Add_Shown({
+        Fit-Columns
+        if ($ShaderDialog -or ($args -contains '-ShaderDialog')) {
+            try { Show-ShaderDialog } catch { Log-Start ('shader dialog error: ' + $_.Exception.Message + ' | ' + $_.ScriptStackTrace) }
+        }
+    })
 $form.Add_Resize({ Fit-Columns })
 $txtSearch.Add_TextChanged({ try { Render-List } catch { } })
 $chkTier2.Add_CheckedChanged({ Save-Settings })

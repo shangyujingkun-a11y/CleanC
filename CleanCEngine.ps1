@@ -135,6 +135,24 @@ function Get-CleanRules {
     return $rules
 }
 
+# Follow reparse points to the real on-disk directory (bounded, cycle-safe).
+# Rules that opt in with allowJunction get measured/cleaned at the link target, so a cache
+# that was relocated to another drive is still found instead of being skipped as a junction.
+function Get-CleanRealPath {
+    param([string]$Path)
+    $p = $Path
+    for ($i = 0; $i -lt 10; $i++) {
+        try { $it = Get-Item -LiteralPath $p -Force -ErrorAction Stop } catch { return $p }
+        if (-not ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $p }
+        $t = ''
+        try { $t = [string](@($it.Target) | Select-Object -First 1) } catch { }
+        if (-not $t) { return $p }
+        if (-not [System.IO.Path]::IsPathRooted($t)) { $t = Join-Path (Split-Path -Parent $p) $t }
+        try { $p = [System.IO.Path]::GetFullPath($t) } catch { return $p }
+    }
+    return $p
+}
+
 # Expand a rule into the concrete directories it targets (wildcards allowed). Returns @() when nothing matches.
 function Resolve-CleanTargets {
     param([object]$Rule)
@@ -144,6 +162,7 @@ function Resolve-CleanTargets {
         $dirs = @(Get-ChildItem -Path $path -Directory -Force -ErrorAction SilentlyContinue)
         return @($dirs | ForEach-Object { $_.FullName })
     }
+    if ($Rule.allowJunction -eq $true) { return @((Get-CleanRealPath -Path $path)) }
     return @($path)
 }
 
@@ -257,6 +276,199 @@ function Invoke-CleanAction {
 }
 
 # Runs one rule. Returns @{ Label; FreedMB; Locked; Skipped; Note }
+# ---------------------------------------------------------------- shader cache relocation
+# The NVIDIA driver has no setting for its cache location; the only reliable way to move it
+# is: copy the folder to the target drive, rename the original, then create a junction back.
+# Keep this list hard-coded - never accept an arbitrary path to relocate.
+function Get-CleanShaderCacheList {
+    return @(
+        @{ Id = 'dx';      Name = 'DXCache';      Path = (Join-Path $env:LOCALAPPDATA 'NVIDIA\DXCache') },
+        @{ Id = 'gl';      Name = 'GLCache';      Path = (Join-Path $env:LOCALAPPDATA 'NVIDIA\GLCache') },
+        @{ Id = 'compute'; Name = 'ComputeCache'; Path = (Join-Path $env:LOCALAPPDATA 'NVIDIA\ComputeCache') },
+        @{ Id = 'd3d';     Name = 'D3DSCache';    Path = (Join-Path $env:LOCALAPPDATA 'D3DSCache') }
+    )
+}
+
+# Current state of every known cache: exists / local / linked + where + size.
+function Get-CleanShaderCacheState {
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($c in (Get-CleanShaderCacheList)) {
+        $p = [string]$c.Path
+        $exists = Test-Path -LiteralPath $p
+        $isLink = $false
+        $target = ''
+        if ($exists) {
+            $it = Get-Item -LiteralPath $p -Force
+            if ($it.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                $isLink = $true
+                try { $target = [string](@($it.Target) | Select-Object -First 1) } catch { }
+            }
+        }
+        $measurePath = $p
+        if ($isLink -and $target) { $measurePath = $target }
+        $mb = 0.0
+        if ($exists) { $mb = [math]::Round((Get-CleanBytes $measurePath) / 1MB, 1) }
+        $out.Add([pscustomobject]@{ Id = $c.Id; Name = $c.Name; Path = $p; Exists = $exists; IsLink = $isLink; Target = $target; MB = $mb })
+    }
+    return $out
+}
+
+# Copy -> verify -> rename -> junction. -Apply is required to touch anything.
+function Move-CleanShaderCache {
+    param([string]$TargetRoot, [switch]$Apply, [string[]]$Only, [switch]$Merge)
+    $res = New-Object System.Collections.Generic.List[object]
+    if (-not $TargetRoot) { return $res }
+    $TargetRoot = $TargetRoot.TrimEnd('\')
+    foreach ($c in (Get-CleanShaderCacheList)) {
+        $src = [string]$c.Path
+        $name = [string]$c.Name
+        $dst = Join-Path $TargetRoot $name
+        $r = [pscustomobject]@{ Name = $name; Source = $src; Target = $dst; Status = 'skipped'; Message = ''; MB = 0.0 }
+        if ($Only -and ($Only -notcontains $name)) { continue }
+        if (-not (Test-Path -LiteralPath $src)) { $r.Message = 'missing'; $res.Add($r); continue }
+
+        $it = Get-Item -LiteralPath $src -Force
+        $copyFrom = $src
+        $wasLink = $false
+        $oldTarget = ''
+        if ($it.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            $wasLink = $true
+            try { $oldTarget = [string](@($it.Target) | Select-Object -First 1) } catch { }
+            if ($oldTarget -and ($oldTarget.TrimEnd('\') -ieq $dst)) {
+                $r.Status = 'already'; $r.Message = $oldTarget; $res.Add($r); continue
+            }
+            if ($oldTarget) { $copyFrom = $oldTarget }
+        }
+
+        $r.MB = [math]::Round((Get-CleanBytes $copyFrom) / 1MB, 1)
+        if (-not $Apply) { $r.Status = 'would'; $res.Add($r); continue }
+        if (-not (Test-Path -LiteralPath $copyFrom)) { $r.Status = 'failed'; $r.Message = 'current location is missing: ' + $copyFrom; $res.Add($r); continue }
+
+        $parent = Split-Path -Parent $dst
+        if ($parent -and -not (Test-Path -LiteralPath $parent)) { $null = New-Item -ItemType Directory -Path $parent -Force }
+        $dstHasContent = $false
+        $dstFilesBefore = 0
+        if (Test-Path -LiteralPath $dst) {
+            $probe = @(Get-ChildItem -LiteralPath $dst -Force -ErrorAction SilentlyContinue)
+            if ($probe.Count -gt 0) {
+                $dstHasContent = $true
+                $dstFilesBefore = @(Get-ChildItem -LiteralPath $dst -Force -Recurse -File -ErrorAction SilentlyContinue).Count
+                if (-not $Merge) {
+                    $r.Status = 'failed'
+                    $r.Message = ('target already has content (' + $dstFilesBefore + ' files) - enable merge')
+                    $res.Add($r); continue
+                }
+            }
+        }
+        if ($dstHasContent) {
+            # keep the newer copy of any file present on both sides; cache files are regenerable
+            $null = & robocopy $copyFrom $dst /E /XO /COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP
+        } else {
+            $null = & robocopy $copyFrom $dst /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP
+        }
+        $rc = [int]$LASTEXITCODE
+        if ($rc -ge 8) {
+            Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue
+            $r.Status = 'failed'; $r.Message = ('copy failed (robocopy ' + $rc + ') - files are in use'); $res.Add($r); continue
+        }
+
+        if ($dstHasContent) {
+            # merging: every source file must now exist in the target with the same size
+            $root = $copyFrom.TrimEnd('\')
+            $checked = 0
+            $bad = 0
+            foreach ($f in @(Get-CleanFilesFast -Root $root -Filter '*' -Recurse $true)) {
+                $checked++
+                $rel = $f.FullName.Substring($root.Length).TrimStart('\')
+                $tgtFile = Join-Path $dst $rel
+                $fi = $null
+                try { $fi = [System.IO.FileInfo]::new($tgtFile) } catch { }
+                if (-not $fi -or -not $fi.Exists -or $fi.Length -ne $f.Length) { $bad++ }
+            }
+            $badTol = [math]::Max(3, [int]($checked * 0.01))
+            if ($bad -gt $badTol) {
+                $r.Status = 'failed'; $r.Message = ('merge incomplete (' + $bad + '/' + $checked + ' files missing in target)'); $res.Add($r); continue
+            }
+        } else {
+            $srcMB = [math]::Round((Get-CleanBytes $copyFrom) / 1MB, 1)
+            $dstMB = [math]::Round((Get-CleanBytes $dst) / 1MB, 1)
+            $tol = [math]::Max(2.0, $srcMB * 0.02)
+            if ([math]::Abs($srcMB - $dstMB) -gt $tol) {
+                Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue
+                $r.Status = 'failed'; $r.Message = ('copy incomplete (' + $srcMB + ' vs ' + $dstMB + ' MB)'); $res.Add($r); continue
+            }
+        }
+
+        if ($wasLink) {
+            try { [System.IO.Directory]::Delete($src, $false) } catch {
+                $r.Status = 'failed'; $r.Message = ('cannot drop old junction: ' + $_.Exception.Message); $res.Add($r); continue
+            }
+            try {
+                $null = New-Item -ItemType Junction -Path $src -Target $dst -ErrorAction Stop
+            } catch {
+                try { $null = New-Item -ItemType Junction -Path $src -Target $oldTarget -ErrorAction Stop } catch { }
+                $r.Status = 'failed'; $r.Message = ('junction failed: ' + $_.Exception.Message); $res.Add($r); continue
+            }
+            $ok = $false
+            try {
+                Set-Content -LiteralPath (Join-Path $src '.cleanc-probe') -Value 'ok' -Encoding ASCII
+                $ok = Test-Path -LiteralPath (Join-Path $dst '.cleanc-probe')
+            } catch { }
+            Remove-Item -LiteralPath (Join-Path $src '.cleanc-probe') -Force -ErrorAction SilentlyContinue
+            if (-not $ok) {
+                try { [System.IO.Directory]::Delete($src, $false) } catch { }
+                try { $null = New-Item -ItemType Junction -Path $src -Target $oldTarget -ErrorAction Stop } catch { }
+                $r.Status = 'failed'; $r.Message = 'junction is not writable'; $res.Add($r); continue
+            }
+            $extra = ''
+            if ($dstHasContent) {
+                $dstFilesAfter = @(Get-ChildItem -LiteralPath $dst -Force -Recurse -File -ErrorAction SilentlyContinue).Count
+                $extra = '  (merged ' + [math]::Max(0, $dstFilesAfter - $dstFilesBefore) + ' files)'
+            }
+            $r.Status = 'moved'; $r.Message = ($dst + $extra + '  (old copy kept at ' + $oldTarget + ')')
+            $res.Add($r); continue
+        }
+
+        $bak = $src + '.bak'
+        if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Recurse -Force -ErrorAction SilentlyContinue }
+        $renamed = $false
+        for ($i = 0; $i -lt 30; $i++) {
+            try { Rename-Item -LiteralPath $src -NewName ($name + '.bak') -ErrorAction Stop; $renamed = $true; break } catch { Start-Sleep -Milliseconds 20 }
+        }
+        if (-not $renamed) {
+            $r.Status = 'failed'; $r.Message = 'folder is in use - close games, the NVIDIA overlay and Explorer windows, then retry'
+            $res.Add($r); continue
+        }
+        try {
+            $null = New-Item -ItemType Junction -Path $src -Target $dst -ErrorAction Stop
+        } catch {
+            Rename-Item -LiteralPath $bak -NewName $name -ErrorAction SilentlyContinue
+            $r.Status = 'failed'; $r.Message = ('junction failed: ' + $_.Exception.Message); $res.Add($r); continue
+        }
+        $probeFile = Join-Path $src '.cleanc-probe'
+        $ok = $false
+        try {
+            Set-Content -LiteralPath $probeFile -Value 'ok' -Encoding ASCII
+            $ok = Test-Path -LiteralPath (Join-Path $dst '.cleanc-probe')
+        } catch { }
+        Remove-Item -LiteralPath $probeFile -Force -ErrorAction SilentlyContinue
+        if (-not $ok) {
+            try { [System.IO.Directory]::Delete($src, $false) } catch { }
+            Rename-Item -LiteralPath $bak -NewName $name -ErrorAction SilentlyContinue
+            $r.Status = 'failed'; $r.Message = 'junction is not writable'; $res.Add($r); continue
+        }
+        Remove-Item -LiteralPath $bak -Recurse -Force -ErrorAction SilentlyContinue
+        $extra = ''
+        if ($dstHasContent) {
+            $dstFilesAfter = @(Get-ChildItem -LiteralPath $dst -Force -Recurse -File -ErrorAction SilentlyContinue).Count
+            $extra = '  (merged ' + [math]::Max(0, $dstFilesAfter - $dstFilesBefore) + ' files)'
+        }
+        $r.Status = 'moved'; $r.Message = ($dst + $extra)
+        $res.Add($r)
+    }
+    return $res
+}
+
 function Invoke-CleanRule {
     param([object]$Rule, [bool]$Apply = $false, [scriptblock]$OnProgress = $null)
     $label = [string]$Rule.desc
