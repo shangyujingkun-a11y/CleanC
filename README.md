@@ -119,6 +119,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File discover.ps1 -MinMB 20 -Merg
 | 目录深度 | 至少 3 层，防止规则写错把 `C:\Users` 之类清掉 |
 | 保护名单 | `Windows`、`Program Files`、`ProgramData`、`Users`、`Windows\Installer`、`WinSxS`、桌面/文档/图片/下载… 一律拒绝 |
 | junction 保护 | 软链接/junction 默认跳过——这正是"清 C 盘结果删了 D 盘数据"的根因 |
+| **应用状态目录保护（硬编码）** | `%LOCALAPPDATA%\DLSS Swapper` 在保护名单里：这个目录里直接放着 `dlss_swapper.db`（设置、游戏库、装的 DLL 记录），**不是缓存**。之前清整个目录的症状是"每次清理完 DLSS Swapper 都像第一次打开"。现在只清它下面的 `image_cache` 和 `json` 两个真缓存子目录 |
 | **启动器账本保护（硬编码）** | `C:\ProgramData\Riot Games\Metadata` 和 `RiotClientInstalls.json` 在引擎的硬保护名单里。它们记录"游戏装在哪、版本是什么"，**不是缓存**——删掉的症状是启动器要求重新安装/修复（游戏文件其实完好）。同类项还有 `ProgramData\Battle.net`、`ProgramData\Ubisoft`、`ProgramData\Epic`、`ProgramData\EA Desktop`，规则里都不碰 |
 | 分级 | 第一档=纯缓存；第二档=会重新生成但有代价；第三档=不可逆，默认 `enabled:false` |
 | 记账 | 每项都量"删前/删后"，被占用的文件单独报数，不做无依据的宣称 |
@@ -131,6 +132,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File discover.ps1 -MinMB 20 -Merg
   "desc": "中文说明会出现在输出里" }
 ```
 
+- **写规则前先看一眼目录里有什么**：如果根目录直接躺着 `*.db` / `settings.json` / `*.cfg`，那多半是应用状态而不是缓存，`clear` 会把软件重置。指向它的子目录（如 `Cache`、`image_cache`），或把根目录加进引擎的 `$script:CleanProtectedUser`
 - `type`：`clear`（清空目录内容，保留目录）/ `delete`（整个目录删掉）/ `files`（按 `filter` 删文件，可 `"recurse": true`）/ `keepnewest`（只留最新 `keep` 个版本目录）/ `updater-scan`（扫 `*-updater` 目录）/ `dism`（组件库清理）/ `recyclebin`
 - `path` 支持 `%LOCALAPPDATA%`、`%APPDATA%`、`%PROGRAMDATA%`、`%WINDIR%`、`%USERPROFILE%`、`%ProgramFiles(x86)%`，也支持 `*` 通配（用于中文目录名或所有浏览器配置文件）
 - 同名 `id` 的规则：`rules.local.json` 覆盖 `rules.default.json`

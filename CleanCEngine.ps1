@@ -23,7 +23,10 @@ $script:CleanProtectedUser = @(
     "$env:USERPROFILE\OneDrive", "$env:USERPROFILE\Favorites", "$env:USERPROFILE\Contacts",
     "$env:USERPROFILE\Saved Games", "$env:USERPROFILE\Searches",
     "$env:USERPROFILE\AppData", $env:LOCALAPPDATA, $env:APPDATA,
-    "$env:USERPROFILE\AppData\LocalLow"
+    "$env:USERPROFILE\AppData\LocalLow",
+    # app STATE, not cache: DLSS Swapper keeps its database (settings, game list, tracked
+    # DLLs) directly in this folder -- clearing the folder resets it to first run
+    "$env:LOCALAPPDATA\DLSS Swapper"
 ) | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() }
 
 function Get-CleanBytes {
