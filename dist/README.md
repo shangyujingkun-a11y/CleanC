@@ -143,7 +143,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File discover.ps1 -MinMB 20 -Merg
 建一个任务，每周跑一次第一档：
 
 ```powershell
-schtasks /Create /TN "CleanC-Weekly" /TR "powershell -NoProfile -ExecutionPolicy Bypass -File \"D:\个人文件\AI\hermes\C盘清理\portable\CleanC.ps1\" -Apply -Tier 1 -Quiet" /SC WEEKLY /D MON /ST 12:00 /RL HIGHEST /F
+schtasks /Create /TN "CleanC-Weekly" /TR "powershell -NoProfile -ExecutionPolicy Bypass -File \"D:\个人文件\CleanC\portable\CleanC.ps1\" -Apply -Tier 1 -Quiet" /SC WEEKLY /D MON /ST 12:00 /RL HIGHEST /F
 schtasks /Delete /TN "CleanC-Weekly" /F
 ```
 
