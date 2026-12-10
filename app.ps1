@@ -32,6 +32,14 @@ function Log-Start {
 }
 Log-Start ('--- start ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
 
+# An exception escaping a UI event handler otherwise takes the window down with no trace.
+# Log it instead, so a broken handler shows up as a log line and not as "clicking does nothing".
+[System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::CatchException)
+[System.Windows.Forms.Application]::add_ThreadException({
+    param($sender, $e)
+    Log-Start ('UI exception: ' + $e.Exception.ToString())
+})
+
 $cands = New-Object System.Collections.Generic.List[string]
 if ($Root) { $cands.Add($Root) }
 # compiled exe (PS2EXE): the running image is the exe itself. In a compiled script
@@ -457,11 +465,32 @@ function Update-FreeLabel {
     if ($isAdmin) { $lblAdmin.Text = $ui.adminYes } else { $lblAdmin.Text = $ui.adminNo }
 }
 
+# Grouped rules live only in the group row's .Children, so every consumer that works on
+# "the rows the user can see" must flatten. Without this, checking a group never selects anything.
+function Get-AllRows {
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($m in $script:Master) {
+        if ($m.IsGroup) { foreach ($c in @($m.Children)) { $out.Add($c) } }
+        else { $out.Add($m) }
+    }
+    return $out
+}
+
+# keep a group row's total in sync with its children (after a clean the sizes change)
+function Sync-GroupTotals {
+    foreach ($g in @($script:Master)) {
+        if (-not $g.IsGroup) { continue }
+        $sum = 0.0
+        foreach ($c in @($g.Children)) { $sum += [double]$c.MB }
+        $g.MB = $sum
+        $g.SizeTxt = ('{0:N1} MB' -f $sum)
+    }
+}
+
 function Update-SelLabel {
     $n = 0
     $mb = 0.0
-    foreach ($m in $script:Master) {
-        if ($m.IsGroup) { continue }
+    foreach ($m in @(Get-AllRows)) {
         if ($m.Checked) { $n++; $mb += $m.MB }
     }
     $lblSel.Text = ($ui.statusSelected -f $n, [math]::Round($mb / 1024, 2))
@@ -556,7 +585,7 @@ function Get-RulePathLines {
 function Show-Rows {
     param([switch]$CheckedOnly)
     $rows = @()
-    if ($CheckedOnly) { $rows = @($script:Master | Where-Object { $_.Checked -and -not $_.IsGroup }) } else { $rows = @($script:Master | Where-Object { -not $_.IsGroup }) }
+    if ($CheckedOnly) { $rows = @(@(Get-AllRows) | Where-Object { $_.Checked }) } else { $rows = @(@(Get-AllRows)) }
     if ($rows.Count -eq 0) {
         $null = [System.Windows.Forms.MessageBox]::Show($ui.pathsNone, $ui.pathsTitle, 'OK', 'Information')
         return
@@ -582,7 +611,7 @@ function Export-Report {
     $file = Join-Path $reportDir ('clean-report-' + $stamp + '.csv')
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add('item;sizeMB;tier;type;ruleId;firstPath')
-    foreach ($m in ($script:Master | Where-Object { -not $_.IsGroup } | Sort-Object MB -Descending)) {
+    foreach ($m in (@(Get-AllRows) | Sort-Object MB -Descending)) {
         $first = ''
         $tp = @(Resolve-CleanTargets -Rule $m.Rule)
         if ($tp.Count -gt 0) { $first = $tp[0] }
@@ -667,7 +696,7 @@ function Do-Scan {
 }
 
 function Do-Clean {
-    $sel = @($script:Master | Where-Object { $_.Checked -and -not $_.IsGroup })
+    $sel = @(@(Get-AllRows) | Where-Object { $_.Checked })
     if ($sel.Count -eq 0) { return }
     $totalMB = 0.0
     foreach ($m in $sel) { $totalMB += $m.MB }
@@ -706,6 +735,7 @@ function Do-Clean {
         }
     }
     $afterGB = (Get-CleanFreeBytes -Drive 'C:') / 1GB
+    Sync-GroupTotals
     $lines.Add(('free after: {0:N2} GB' -f $afterGB))
     $lines | Add-Content -LiteralPath $logPath -Encoding UTF8
     Add-Content -LiteralPath $logPath -Value '' -Encoding UTF8
@@ -933,8 +963,8 @@ function Show-ShaderDialog {
 $btnScan.Add_Click({ try { Do-Scan } catch { Log-Start ('scan error: ' + $_.Exception.Message + ' | ' + $_.ScriptStackTrace); [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
 $btnClean.Add_Click({ try { Do-Clean } catch { Log-Start ('clean error: ' + $_.Exception.Message + ' | ' + $_.ScriptStackTrace); [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
 $btnShader.Add_Click({ try { Show-ShaderDialog } catch { Log-Start ('shader dialog error: ' + $_.Exception.Message + ' | ' + $_.ScriptStackTrace); [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
-$btnAll.Add_Click({ foreach ($m in $script:Master) { $m.Checked = $true }; Render-List })
-$btnNone.Add_Click({ foreach ($m in $script:Master) { $m.Checked = $false }; Render-List })
+$btnAll.Add_Click({ foreach ($m in @(Get-AllRows)) { $m.Checked = $true }; foreach ($g in @($script:Master)) { if ($g.IsGroup) { $g.Checked = $true } }; Update-SelLabel; Render-List })
+$btnNone.Add_Click({ foreach ($m in @(Get-AllRows)) { $m.Checked = $false }; foreach ($g in @($script:Master)) { if ($g.IsGroup) { $g.Checked = $false } }; Update-SelLabel; Render-List })
 $btnPaths.Add_Click({ try { Show-Rows -CheckedOnly } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
 $btnExport.Add_Click({ try { Export-Report } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $ui.errTitle, 'OK', 'Error') } })
 $btnLog.Add_Click({
