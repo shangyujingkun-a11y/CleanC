@@ -57,6 +57,18 @@ if (-not $runtimeOnly) {
         if ($ha -eq $hb) { Write-Host ('  same  ' + $n) }
         else { Write-Host ('  DIFFERS  ' + $n + '  -> run update.ps1') -ForegroundColor Yellow; $fail++ }
     }
+    $shotSrc = Join-Path $portable 'screenshots'
+    $shotDst = Join-Path $dist 'screenshots'
+    if (Test-Path -LiteralPath $shotSrc) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $shotSrc -File)) {
+            $b = Join-Path $shotDst $f.Name
+            if (-not (Test-Path -LiteralPath $b)) { Write-Host ('  MISSING in dist: screenshots\' + $f.Name) -ForegroundColor Red; $fail++; continue }
+            $ha = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+            $hb = (Get-FileHash -LiteralPath $b -Algorithm SHA256).Hash
+            if ($ha -eq $hb) { Write-Host ('  same  screenshots\' + $f.Name) }
+            else { Write-Host ('  DIFFERS  screenshots\' + $f.Name + '  -> run update.ps1') -ForegroundColor Yellow; $fail++ }
+        }
+    }
 }
 
 Write-Host ''

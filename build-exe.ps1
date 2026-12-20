@@ -106,6 +106,16 @@ foreach ($d in $deps) {
     if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $OutDir -Force }
 }
 
+# screenshots folder (README images; copied so dist\README.md renders outside the repo too)
+$shots = Join-Path $here 'screenshots'
+if (Test-Path -LiteralPath $shots) {
+    $shotsDst = Join-Path $OutDir 'screenshots'
+    if (-not (Test-Path -LiteralPath $shotsDst)) { $null = New-Item -ItemType Directory -Path $shotsDst -Force }
+    Get-ChildItem -LiteralPath $shots -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $shotsDst -Force
+    }
+}
+
 # --- 4. report ---
 $exeItem = Get-Item -LiteralPath $exe
 Write-Host ''

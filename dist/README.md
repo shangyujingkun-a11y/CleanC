@@ -10,6 +10,18 @@
 | **其他盘清理** | 选择非系统盘：查看顶层文件夹及大小；把 `category = otherdrive` 的通用规则模板（`@DRIVE@` 占位符）套用到所选盘。 |
 | **设置** | 主题（跟随系统 / 浅色 / 深色）、显示已停用规则、包含商店应用、以管理员重启、打开日志与报告、关于。 |
 
+## 界面截图
+
+![垃圾清理](screenshots/cleanup.png)
+
+| 着色器缓存 | 软件与数据 |
+| --- | --- |
+| ![着色器缓存](screenshots/shader-cache.png) | ![软件与数据](screenshots/software.png) |
+| **其他盘清理** | **设置** |
+| ![其他盘清理](screenshots/other-drives.png) | ![设置](screenshots/settings.png) |
+
+> 深色主题，Windows 11 150% 缩放下的实际窗口截图（垃圾清理页点了「扫描」后的状态）。
+
 ## 快速开始
 
 双击 `dist\CleanC.exe`（会请求管理员权限），或用脚本运行：
@@ -62,6 +74,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
 | `verify-exe.ps1` | 启动 `dist\CleanC.exe -SelfTest` 并等待 `selftest-result.txt`。 |
 | `make-zip.ps1` | 生成干净的 `CleanC-<version>-dist.zip`（去掉日志/设置/报告）。 |
 | `CleanC.ico` | 软件图标（蓝底白色圆角 C + 金色清洁星芒；多尺寸 16–256）。`build-exe.ps1` 自动把它嵌进 exe，并拷一份到 `dist\` 供窗口/任务栏图标使用。生成脚本和配色说明在 `icon-src\`。 |
+| `icon-src\` | 图标源文件（`gen_icon.py` / `build_ico.py`）+ 2048px 预览。 |
+| `screenshots\` | README 里用的五张界面截图（深色主题，1748×1129）。打包时会一起拷进 `dist\`。 |
 | `version.txt` | 版本号（打包、exe 文件版本与窗口标题用）。 |
 
 ## 规则字段（`rules.default.json` / `rules.local.json`）
