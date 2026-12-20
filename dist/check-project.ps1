@@ -1,6 +1,6 @@
 # check-project.ps1 -- READ ONLY self check. Works in two modes:
-#   SOURCE mode  (run in the project folder): syntax, dist-vs-source hashes, ledger guard, exe freshness
-#   RUNTIME mode (run inside a copied dist\ folder): exe present, rules load, ledger guard
+#   SOURCE mode  (run in the project folder): syntax + ASCII, dist-vs-source hashes, ledger guard, exe freshness
+#   RUNTIME mode (run inside a copied dist\ folder): exe present, data files load, ledger guard
 $ErrorActionPreference = 'SilentlyContinue'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Definition
 
@@ -22,14 +22,22 @@ Write-Host ('===== CleanC self check  |  mode: ' + $(if ($runtimeOnly) { 'RUNTIM
 
 if (-not $runtimeOnly) {
     Write-Host ''
-    Write-Host '===== 1. syntax check =====' -ForegroundColor Cyan
+    Write-Host '===== 1. syntax + ASCII check (.ps1 must not contain non-ASCII text) =====' -ForegroundColor Cyan
     foreach ($f in @(Get-ChildItem -LiteralPath $portable -Recurse -File -Filter '*.ps1' -ErrorAction SilentlyContinue)) {
-        if ($f.FullName -match '\\backups\\') { continue }
+        if ($f.FullName -match '\\backups\\' -or $f.FullName -match '\\dist\\') { continue }
         $errs = $null
         [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs)
+        $badChars = 0
+        try {
+            $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+            foreach ($b in $bytes) { if ($b -gt 127) { $badChars++ } }
+        } catch { }
         if ($errs -and $errs.Count -gt 0) {
             Write-Host ('  SYNTAX ERROR  ' + $f.Name) -ForegroundColor Red
             foreach ($e in $errs) { Write-Host ('      line ' + $e.Extent.StartLineNumber + ': ' + $e.Message) -ForegroundColor Red }
+            $fail++
+        } elseif ($badChars -gt 0) {
+            Write-Host ('  NON-ASCII BYTES  ' + $f.Name + '  (' + $badChars + ' bytes) - move the text to a JSON file') -ForegroundColor Red
             $fail++
         } else {
             Write-Host ('  ok  ' + $f.Name)
@@ -38,11 +46,11 @@ if (-not $runtimeOnly) {
 
     Write-Host ''
     Write-Host '===== 2. dist in sync with sources =====' -ForegroundColor Cyan
-    $shared = @('CleanCEngine.ps1', 'rules.default.json', 'rules.local.json', 'ui-text.json', 'discover.ps1', 'test-engine.ps1', 'check-project.ps1', 'README.md')
+    $shared = @('CleanCEngine.ps1', 'page-clean.ps1', 'page-shader.ps1', 'page-apps.ps1', 'page-drives.ps1', 'page-settings.ps1', 'rules.default.json', 'rules.local.json', 'profiles.json', 'shaders.json', 'ui-text.json', 'discover.ps1', 'test-engine.ps1', 'check-project.ps1', 'README.md')
     foreach ($n in $shared) {
         $a = Join-Path $portable $n
         $b = Join-Path $dist $n
-        if (-not (Test-Path -LiteralPath $a)) { continue }
+        if (-not (Test-Path -LiteralPath $a)) { Write-Host ('  MISSING in source: ' + $n) -ForegroundColor Red; $fail++; continue }
         if (-not (Test-Path -LiteralPath $b)) { Write-Host ('  MISSING in dist: ' + $n) -ForegroundColor Red; $fail++; continue }
         $ha = (Get-FileHash -LiteralPath $a -Algorithm SHA256).Hash
         $hb = (Get-FileHash -LiteralPath $b -Algorithm SHA256).Hash
@@ -56,6 +64,7 @@ Write-Host '===== 3. Riot ledger must never be an active delete target =====' -F
 $bad = 0
 foreach ($f in @(Get-ChildItem -LiteralPath $portable -Recurse -File -Include '*.ps1', '*.cmd', '*.json' -ErrorAction SilentlyContinue)) {
     if ($f.FullName -match '\\backups\\') { continue }
+    if (-not $runtimeOnly -and $f.FullName -match '\\dist\\') { continue }
     $isJson = ($f.Extension -eq '.json')
     $i = 0
     foreach ($line in @(Get-Content -LiteralPath $f.FullName -ErrorAction SilentlyContinue)) {
@@ -89,9 +98,12 @@ if (Test-Path -LiteralPath $exe) {
     $e = Get-Item -LiteralPath $exe
     Write-Host ('  exe      : {0:N0} KB   built {1}' -f ($e.Length / 1KB), $e.LastWriteTime)
     if (-not $runtimeOnly) {
-        $app = Get-Item -LiteralPath (Join-Path $portable 'app.ps1')
-        Write-Host ('  app.ps1  : modified {0}' -f $app.LastWriteTime)
-        if ($e.LastWriteTime -lt $app.LastWriteTime) { Write-Host '  exe is OLDER than app.ps1 -> run update.ps1' -ForegroundColor Yellow; $fail++ }
+        $newest = Get-Item -LiteralPath (Join-Path $portable 'app.ps1')
+        foreach ($pg in @(Get-ChildItem -LiteralPath $portable -File -Filter 'page-*.ps1')) {
+            if ($pg.LastWriteTime -gt $newest.LastWriteTime) { $newest = $pg }
+        }
+        Write-Host ('  sources  : newest is {0}  ({1})' -f $newest.Name, $newest.LastWriteTime)
+        if ($e.LastWriteTime -lt $newest.LastWriteTime) { Write-Host '  exe is OLDER than app.ps1/page-*.ps1 -> run update.ps1' -ForegroundColor Yellow; $fail++ }
         else { Write-Host '  exe is current' -ForegroundColor Green }
     }
 } else {
@@ -100,11 +112,26 @@ if (Test-Path -LiteralPath $exe) {
 }
 
 Write-Host ''
-Write-Host '===== 5. engine + rules load =====' -ForegroundColor Cyan
+Write-Host '===== 5. engine + data load =====' -ForegroundColor Cyan
 . (Join-Path $dist 'CleanCEngine.ps1')
-$rules = Get-CleanRules -DefaultFile (Join-Path $dist 'rules.default.json') -LocalFile (Join-Path $dist 'rules.local.json')
-if ($rules -and $rules.Count -gt 0) { Write-Host ('  rules loaded: ' + $rules.Count) -ForegroundColor Green }
-else { Write-Host '  NO rules loaded (check rules.*.json)' -ForegroundColor Red; $fail++ }
+$catalog = Get-CleanCatalog -DefaultFile (Join-Path $dist 'rules.default.json') -LocalFile (Join-Path $dist 'rules.local.json')
+$rules = @($catalog.Rules)
+if ($rules.Count -gt 0) {
+    Write-Host ('  rules loaded: {0}  in {1} categories' -f $rules.Count, @($catalog.Categories).Count) -ForegroundColor Green
+    $legacy = @($rules | Where-Object { $_.PSObject.Properties['tier'] })
+    if ($legacy.Count -gt 0) { Write-Host ('  FAIL: {0} rule(s) still carry the removed tier field' -f $legacy.Count) -ForegroundColor Red; $fail++ }
+    $nocat = @($rules | Where-Object { -not $_.category })
+    if ($nocat.Count -gt 0) { Write-Host ('  FAIL: {0} rule(s) without category' -f $nocat.Count) -ForegroundColor Red; $fail++ }
+} else { Write-Host '  NO rules loaded (check rules.default.json)' -ForegroundColor Red; $fail++ }
+$profs = @(Get-CleanProfiles -File (Join-Path $dist 'profiles.json'))
+if ($profs.Count -gt 0) { Write-Host ('  profiles loaded: ' + $profs.Count) -ForegroundColor Green }
+else { Write-Host '  FAIL: no app profiles loaded (profiles.json)' -ForegroundColor Red; $fail++ }
+$sh = @(Get-CleanShaderItems -File (Join-Path $dist 'shaders.json'))
+if ($sh.Count -gt 0) {
+    $mg = @($sh | Where-Object { $_.migratable -eq $true }).Count
+    Write-Host ('  shader items loaded: {0}  (migratable {1})' -f $sh.Count, $mg) -ForegroundColor Green
+} else { Write-Host '  FAIL: no shader items loaded (shaders.json)' -ForegroundColor Red; $fail++ }
+
 $guard = 0
 foreach ($path in @('C:\ProgramData\Riot Games\Metadata', 'C:\ProgramData\Riot Games\RiotClientInstalls.json')) {
     $r = Test-CleanTargetSafe -Path $path -FileOp $false

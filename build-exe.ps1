@@ -66,10 +66,10 @@ $args = @{
     STA          = $true
     requireAdmin = $true
     title        = $title
-    description  = 'Portable C: drive cleanup (CleanC)'
+    description  = 'Universal cleanup, shader caches, per-app data, extra drives (CleanC)'
     product      = 'CleanC'
     company      = 'local'
-    version      = '1.0.0.0'
+    version      = '2.0.0.0'
     verbose      = $false
 }
 if ($IconFile -and (Test-Path -LiteralPath $IconFile)) { $args['iconFile'] = $IconFile }
@@ -83,7 +83,7 @@ if (-not (Test-Path -LiteralPath $exe)) {
 }
 
 # --- 3. copy the files the exe needs next to it ---
-$deps = @('CleanCEngine.ps1', 'rules.default.json', 'rules.local.json', 'ui-text.json', 'version.txt', 'discover.ps1', 'README.md', 'test-engine.ps1', 'check-project.ps1')
+$deps = @('CleanCEngine.ps1', 'page-clean.ps1', 'page-shader.ps1', 'page-apps.ps1', 'page-drives.ps1', 'page-settings.ps1', 'rules.default.json', 'rules.local.json', 'profiles.json', 'shaders.json', 'ui-text.json', 'version.txt', 'discover.ps1', 'README.md', 'test-engine.ps1', 'check-project.ps1')
 foreach ($d in $deps) {
     $src = Join-Path $here $d
     if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $OutDir -Force }
@@ -99,4 +99,5 @@ Write-Host 'Contents of the folder:'
 Get-ChildItem -LiteralPath $OutDir | Sort-Object Name | ForEach-Object { Write-Host ('  {0,-28} {1,8:N0} KB' -f $_.Name, ($_.Length / 1KB)) }
 Write-Host ''
 Write-Host 'Double click CleanC.exe to run. It will ask for administrator rights (UAC).' -ForegroundColor Cyan
+Write-Host 'Note: app.ps1 loads page-*.ps1 from the same folder next to the exe; keep them together.' -ForegroundColor Cyan
 Write-Host 'To move it to another PC, copy the whole dist folder (the JSON rules travel with it).' -ForegroundColor Cyan

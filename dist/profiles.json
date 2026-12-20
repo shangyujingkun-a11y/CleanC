@@ -1,0 +1,747 @@
+{
+  "schema": 1,
+  "description": "Software profiles: detect an installed product by registry name/exe, clean its caches, and optionally migrate its data folder with a junction.",
+  "profiles": [
+    {
+      "id": "chrome",
+      "name": "Google Chrome",
+      "match": [
+        "google chrome"
+      ],
+      "exe": [
+        "chrome.exe"
+      ],
+      "chromiumRoots": [
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*"
+      ],
+      "extraClean": [
+        {
+          "id": "shaders",
+          "desc": "着色器与图形缓存",
+          "type": "clear",
+          "paths": [
+            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\ShaderCache",
+            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\GrShaderCache",
+            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\DawnCache",
+            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\DawnGraphiteCache",
+            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\DawnWebGPUCache"
+          ]
+        }
+      ],
+      "migrate": [
+        {
+          "id": "userdata",
+          "desc": "用户数据（书签 / 扩展 / 登录状态）",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data",
+          "name": "Chrome-UserData"
+        }
+      ]
+    },
+    {
+      "id": "edge",
+      "name": "Microsoft Edge",
+      "match": [
+        "microsoft edge"
+      ],
+      "exe": [
+        "msedge.exe"
+      ],
+      "chromiumRoots": [
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*"
+      ],
+      "extraClean": [
+        {
+          "id": "shaders",
+          "desc": "着色器与图形缓存",
+          "type": "clear",
+          "paths": [
+            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\ShaderCache",
+            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\GrShaderCache",
+            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\DawnCache",
+            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\DawnGraphiteCache",
+            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\DawnWebGPUCache"
+          ]
+        }
+      ],
+      "migrate": [
+        {
+          "id": "userdata",
+          "desc": "用户数据（书签 / 扩展 / 登录状态）",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
+          "name": "Edge-UserData"
+        }
+      ]
+    },
+    {
+      "id": "firefox",
+      "name": "Mozilla Firefox",
+      "match": [
+        "mozilla firefox"
+      ],
+      "exe": [
+        "firefox.exe"
+      ],
+      "extraClean": [
+        {
+          "id": "cache",
+          "desc": "浏览器缓存 (cache2 / 缩略图)",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2"
+        }
+      ],
+      "migrate": [
+        {
+          "id": "profiles",
+          "desc": "浏览器配置（书签 / 扩展 / 登录状态）",
+          "path": "%APPDATA%\\Mozilla\\Firefox\\Profiles",
+          "name": "Firefox-Profiles"
+        }
+      ]
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "match": [
+        "steam",
+        "valve corporation"
+      ],
+      "exe": [
+        "steam.exe"
+      ],
+      "notMatch": [
+        "\\steam\\steam\\games\\",
+        "steamapps\\common",
+        "steamapps\\downloading",
+        "steamapps\\workshop"
+      ],
+      "extraClean": [
+        {
+          "id": "caches",
+          "desc": "Steam 网页 / 日志缓存",
+          "type": "clear",
+          "paths": [
+            "%LOCALAPPDATA%\\Steam\\htmlcache",
+            "%LOCALAPPDATA%\\Steam\\logs",
+            "%LOCALAPPDATA%\\Steam\\appcache",
+            "%ProgramFiles(x86)%\\Steam\\appcache",
+            "%ProgramFiles(x86)%\\Steam\\logs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "epic",
+      "name": "Epic Games Launcher",
+      "match": [
+        "epic games launcher"
+      ],
+      "exe": [
+        "epicgameslauncher.exe"
+      ],
+      "extraClean": [
+        {
+          "id": "webcache",
+          "desc": "网页缓存",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache_4430"
+        },
+        {
+          "id": "logs",
+          "desc": "启动器日志",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\Logs"
+        }
+      ]
+    },
+    {
+      "id": "bnet",
+      "name": "Battle.net",
+      "match": [
+        "battle.net"
+      ],
+      "exe": [
+        "battle.net.exe"
+      ],
+      "extraClean": [
+        {
+          "id": "cache",
+          "desc": "缓存",
+          "type": "clear",
+          "paths": [
+            "%LOCALAPPDATA%\\Battle.net\\Cache",
+            "%LOCALAPPDATA%\\Battle.net\\BrowserCaches"
+          ]
+        },
+        {
+          "id": "logs",
+          "desc": "日志",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Battle.net\\Logs"
+        }
+      ]
+    },
+    {
+      "id": "ubisoft",
+      "name": "Ubisoft Connect",
+      "match": [
+        "ubisoft connect"
+      ],
+      "exe": [
+        "upc.exe",
+        "ubisoftconnect.exe"
+      ],
+      "extraClean": [
+        {
+          "id": "cache",
+          "desc": "缓存",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Ubisoft Game Launcher\\cache"
+        },
+        {
+          "id": "logs",
+          "desc": "日志",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Ubisoft Game Launcher\\logs"
+        }
+      ]
+    },
+    {
+      "id": "ea",
+      "name": "EA app",
+      "match": [
+        "ea app",
+        "ea desktop"
+      ],
+      "exe": [
+        "eadesktop.exe"
+      ],
+      "extraClean": [
+        {
+          "id": "logs",
+          "desc": "日志",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Electronic Arts\\EA Desktop\\Logs"
+        },
+        {
+          "id": "cache",
+          "desc": "应用缓存",
+          "type": "clear",
+          "path": "%APPDATA%\\EA\\AC\\Cache"
+        }
+      ]
+    },
+    {
+      "id": "riot",
+      "name": "Riot Client",
+      "match": [
+        "riot client"
+      ],
+      "exe": [
+        "riotclientux.exe"
+      ],
+      "extraClean": [
+        {
+          "id": "logs",
+          "desc": "日志文件 (.log)",
+          "type": "files",
+          "path": "%LOCALAPPDATA%\\Riot Games",
+          "filter": "*.log",
+          "recurse": true
+        },
+        {
+          "id": "dumps",
+          "desc": "崩溃转储 (.dmp)",
+          "type": "files",
+          "path": "%LOCALAPPDATA%\\Riot Games",
+          "filter": "*.dmp",
+          "recurse": true
+        }
+      ]
+    },
+    {
+      "id": "fivee",
+      "name": "5E 对战平台",
+      "match": [
+        "5eclient",
+        "5e对战平台"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\5EClient",
+        "%APPDATA%\\5E对战平台"
+      ]
+    },
+    {
+      "id": "wegame",
+      "name": "WeGame",
+      "match": [
+        "wegame"
+      ],
+      "extraClean": [
+        {
+          "id": "qbcore",
+          "desc": "qbcore 缓存",
+          "type": "clear",
+          "path": "%APPDATA%\\Tencent\\WeGame\\qbcore*\\cache"
+        }
+      ]
+    },
+    {
+      "id": "wechat",
+      "name": "微信 WeChat",
+      "match": [
+        "wechat",
+        "微信",
+        "xwechat"
+      ],
+      "exe": [
+        "wechat.exe",
+        "weixin.exe"
+      ],
+      "extraClean": [
+        {
+          "id": "log",
+          "desc": "微信日志 (xwechat)",
+          "type": "clear",
+          "path": "%APPDATA%\\Tencent\\xwechat\\log"
+        },
+        {
+          "id": "log2",
+          "desc": "微信日志 (旧版 WeChat)",
+          "type": "clear",
+          "path": "%APPDATA%\\Tencent\\WeChat\\log"
+        }
+      ],
+      "migrate": [
+        {
+          "id": "xwechat",
+          "desc": "聊天文件与数据 (xwechat_files)",
+          "path": "%USERPROFILE%\\Documents\\xwechat_files",
+          "name": "xwechat_files"
+        },
+        {
+          "id": "wechat",
+          "desc": "聊天文件与数据 (WeChat Files)",
+          "path": "%USERPROFILE%\\Documents\\WeChat Files",
+          "name": "WeChat-Files"
+        }
+      ]
+    },
+    {
+      "id": "qq",
+      "name": "QQ",
+      "match": [
+        "tencent qq"
+      ],
+      "exe": [
+        "qq.exe"
+      ],
+      "migrate": [
+        {
+          "id": "files",
+          "desc": "聊天记录与接收文件 (Tencent Files)",
+          "path": "%USERPROFILE%\\Documents\\Tencent Files",
+          "name": "Tencent-Files"
+        }
+      ]
+    },
+    {
+      "id": "quark",
+      "name": "夸克",
+      "match": [
+        "quark",
+        "夸克"
+      ],
+      "chromiumRoots": [
+        "%LOCALAPPDATA%\\Quark\\User Data\\*"
+      ],
+      "extraClean": [
+        {
+          "id": "updates",
+          "desc": "更新包缓存",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Quark\\User Data\\updates"
+        },
+        {
+          "id": "crx",
+          "desc": "组件缓存 (component_crx_cache)",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Quark\\User Data\\component_crx_cache"
+        },
+        {
+          "id": "appcache",
+          "desc": "应用缓存",
+          "type": "clear",
+          "path": "%APPDATA%\\Quark\\Cache"
+        }
+      ],
+      "migrate": [
+        {
+          "id": "userdata",
+          "desc": "用户数据（登录状态 / 扩展）",
+          "path": "%LOCALAPPDATA%\\Quark\\User Data",
+          "name": "Quark-UserData"
+        }
+      ]
+    },
+    {
+      "id": "kook",
+      "name": "KOOK",
+      "match": [
+        "kook"
+      ],
+      "exe": [
+        "kook.exe"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\KOOK"
+      ]
+    },
+    {
+      "id": "motrix",
+      "name": "Motrix",
+      "match": [
+        "motrix"
+      ],
+      "exe": [
+        "motrix.exe"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\Motrix"
+      ]
+    },
+    {
+      "id": "coze",
+      "name": "Coze",
+      "match": [
+        "coze"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\Coze"
+      ]
+    },
+    {
+      "id": "aclos",
+      "name": "ACLOS",
+      "match": [
+        "aclos"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\ACLOS"
+      ]
+    },
+    {
+      "id": "bililive",
+      "name": "哔哩哔哩直播姬",
+      "match": [
+        "直播姬",
+        "bililive",
+        "livehime"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\bililive\\User Data\\*",
+        "%LOCALAPPDATA%\\bililive\\User Data\\*"
+      ]
+    },
+    {
+      "id": "wemeet",
+      "name": "腾讯会议",
+      "match": [
+        "腾讯会议",
+        "wemeet"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\Tencent\\WeMeet"
+      ]
+    },
+    {
+      "id": "webcastmate",
+      "name": "抖音直播伴侣",
+      "match": [
+        "webcast_mate",
+        "直播伴侣"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\webcast_mate"
+      ],
+      "extraClean": [
+        {
+          "id": "gecko",
+          "desc": "gecko 缓存",
+          "type": "clear",
+          "path": "%APPDATA%\\webcast_mate\\gecko_cache"
+        },
+        {
+          "id": "mediasdk",
+          "desc": "media SDK 日志",
+          "type": "clear",
+          "path": "%APPDATA%\\webcast_mate\\mediasdk_log"
+        }
+      ]
+    },
+    {
+      "id": "baidunetdisk",
+      "name": "百度网盘",
+      "match": [
+        "百度网盘",
+        "baidunetdisk"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\baidunetdisk"
+      ],
+      "extraClean": [
+        {
+          "id": "update",
+          "desc": "更新包下载",
+          "type": "clear",
+          "path": "%APPDATA%\\baidu\\BaiduNetdisk\\AutoUpdate\\Download"
+        }
+      ]
+    },
+    {
+      "id": "wps",
+      "name": "WPS Office",
+      "match": [
+        "wps office"
+      ],
+      "exe": [
+        "wps.exe"
+      ],
+      "extraClean": [
+        {
+          "id": "cache",
+          "desc": "WPS 缓存",
+          "type": "clear",
+          "path": "%APPDATA%\\kingsoft\\office6\\cache"
+        }
+      ]
+    },
+    {
+      "id": "thunder",
+      "name": "迅雷",
+      "match": [
+        "迅雷",
+        "thunder"
+      ],
+      "exe": [
+        "thunder.exe"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\thunder"
+      ]
+    },
+    {
+      "id": "tongyi",
+      "name": "通义",
+      "match": [
+        "tongyi",
+        "通义"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\tongyi"
+      ]
+    },
+    {
+      "id": "wmpvp",
+      "name": "完美世界竞技平台",
+      "match": [
+        "wmpvp",
+        "完美世界竞技平台",
+        "完美平台"
+      ],
+      "extraClean": [
+        {
+          "id": "cache",
+          "desc": "缓存",
+          "type": "clear",
+          "path": "%APPDATA%\\Wmpvp\\cache"
+        },
+        {
+          "id": "log",
+          "desc": "日志",
+          "type": "clear",
+          "path": "%APPDATA%\\Wmpvp\\Log"
+        },
+        {
+          "id": "pwa",
+          "desc": "竞技平台缓存 (perfectworldarena)",
+          "type": "clear",
+          "path": "%APPDATA%\\perfectworldarena\\Cache"
+        }
+      ]
+    },
+    {
+      "id": "mchosehub",
+      "name": "MCHOSE HUB",
+      "match": [
+        "mchose"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\MCHOSEHUB"
+      ]
+    },
+    {
+      "id": "faceit",
+      "name": "FACEIT",
+      "match": [
+        "faceit"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\FACEIT"
+      ]
+    },
+    {
+      "id": "vscode",
+      "name": "Visual Studio Code",
+      "match": [
+        "visual studio code"
+      ],
+      "exe": [
+        "code.exe"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\Code"
+      ],
+      "extraClean": [
+        {
+          "id": "cpptools",
+          "desc": "C/C++ 扩展缓存",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Microsoft\\vscode-cpptools"
+        }
+      ]
+    },
+    {
+      "id": "office",
+      "name": "Microsoft Office",
+      "match": [
+        "microsoft office",
+        "microsoft 365",
+        "office 16 click-to-run"
+      ],
+      "extraClean": [
+        {
+          "id": "filecache",
+          "desc": "Office 文档缓存",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Office\\16.0\\OfficeFileCache"
+        }
+      ]
+    },
+    {
+      "id": "onedrive",
+      "name": "OneDrive",
+      "match": [
+        "microsoft onedrive",
+        "onedrive"
+      ],
+      "extraClean": [
+        {
+          "id": "logs",
+          "desc": "日志",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Microsoft\\OneDrive\\logs"
+        }
+      ]
+    },
+    {
+      "id": "teams",
+      "name": "Microsoft Teams",
+      "match": [
+        "microsoft teams"
+      ],
+      "chromiumRoots": [
+        "%APPDATA%\\Microsoft\\Teams"
+      ]
+    },
+    {
+      "id": "roblox",
+      "name": "Roblox",
+      "match": [
+        "roblox"
+      ],
+      "extraClean": [
+        {
+          "id": "logs",
+          "desc": "日志",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Roblox\\logs"
+        },
+        {
+          "id": "downloads",
+          "desc": "下载缓存",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\Roblox\\Downloads"
+        }
+      ]
+    },
+    {
+      "id": "dlssswapper",
+      "name": "DLSS Swapper",
+      "match": [
+        "dlss swapper"
+      ],
+      "extraClean": [
+        {
+          "id": "json",
+          "desc": "接口缓存 (json)",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\DLSS Swapper\\json"
+        },
+        {
+          "id": "images",
+          "desc": "封面图缓存 (image_cache)",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\DLSS Swapper\\image_cache"
+        }
+      ]
+    },
+    {
+      "id": "ccswitch",
+      "name": "CC Switch",
+      "match": [
+        "cc switch"
+      ],
+      "exe": [
+        "cc switch.exe"
+      ],
+      "extraClean": [
+        {
+          "id": "logs",
+          "desc": "日志",
+          "type": "clear",
+          "path": "%APPDATA%\\CC\\logs"
+        }
+      ]
+    },
+    {
+      "id": "fevergames",
+      "name": "FeverGames",
+      "match": [
+        "fevergames"
+      ],
+      "detectPaths": [
+        "%LOCALAPPDATA%\\FeverGames"
+      ],
+      "extraClean": [
+        {
+          "id": "installer",
+          "desc": "安装器残留",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\FeverGames\\FeverGamesInstaller"
+        },
+        {
+          "id": "uni",
+          "desc": "UniSDK 日志",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\UniSDK\\Log"
+        },
+        {
+          "id": "rhi",
+          "desc": "RHI 安装包下载",
+          "type": "clear",
+          "path": "%LOCALAPPDATA%\\RHI\\downloads"
+        }
+      ]
+    }
+  ]
+}

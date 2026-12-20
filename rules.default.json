@@ -1,110 +1,1400 @@
 {
-  "_comment": "Generic cleanup rules - apply to most Windows 10/11 PCs. Machine-specific rules go in rules.local.json.",
-  "schema": 1,
+  "schema": 2,
+  "description": "Generic cleanup catalog (machine independent). Rules with enabled=false are hidden; risk=notice/caution are unchecked by default.",
+  "categories": [
+    {
+      "id": "system",
+      "name": "系统垃圾",
+      "desc": "Windows 临时文件、日志、更新缓存、回收站等"
+    },
+    {
+      "id": "browser",
+      "name": "浏览器缓存",
+      "desc": "Edge / Chrome / Firefox 等浏览器的网页与图形缓存"
+    },
+    {
+      "id": "apps",
+      "name": "应用缓存",
+      "desc": "Office、VS Code、OneDrive、商店应用等通用应用缓存"
+    },
+    {
+      "id": "dev",
+      "name": "开发者缓存",
+      "desc": "npm / pip / uv / Gradle / NuGet 等包管理器与构建缓存"
+    },
+    {
+      "id": "launcher",
+      "name": "游戏平台缓存",
+      "desc": "Steam / Epic / Battle.net / EA / Ubisoft / Riot 等平台缓存与日志"
+    },
+    {
+      "id": "residual",
+      "name": "更新与卸载残留",
+      "desc": "旧系统、升级临时文件、更新器残留、安装源缓存"
+    },
+    {
+      "id": "maintenance",
+      "name": "系统维护",
+      "desc": "组件库、事件日志、还原点、预取、驱动包等（部分较谨慎）"
+    },
+    {
+      "id": "privacy",
+      "name": "隐私痕迹",
+      "desc": "最近文档、活动记录、DNS 缓存、运行框历史"
+    },
+    {
+      "id": "otherdrive",
+      "name": "其他盘清理",
+      "desc": "非系统盘清理模板，在“其他盘清理”页选择盘符后使用"
+    }
+  ],
   "rules": [
-    { "id": "gpu-nvidia-dxcache",        "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\NVIDIA\\DXCache",        "desc": "NVIDIA DX 着色器缓存" },
-    { "id": "gpu-nvidia-glcache",        "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\NVIDIA\\GLCache",        "desc": "NVIDIA OpenGL 缓存" },
-    { "id": "gpu-nvidia-computecache",   "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\NVIDIA\\ComputeCache",   "desc": "NVIDIA 计算缓存" },
-    { "id": "gpu-nvidia-localow-dx",     "tier": 1, "type": "clear", "path": "%USERPROFILE%\\AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\DXCache", "desc": "NVIDIA DX 缓存 (LocalLow 旧位置)" },
-    { "id": "gpu-nvidia-localow-gl",     "tier": 1, "type": "clear", "path": "%USERPROFILE%\\AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\GLCache", "desc": "NVIDIA GL 缓存 (LocalLow 旧位置)" },
-    { "id": "gpu-amd-dxcache",           "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\AMD\\DxCache",           "desc": "AMD DX 着色器缓存" },
-    { "id": "gpu-amd-dxccache",          "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\AMD\\DxcCache",          "desc": "AMD DXC 着色器缓存" },
-    { "id": "gpu-amd-glcache",           "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\AMD\\GLCache",           "desc": "AMD OpenGL 缓存" },
-    { "id": "gpu-amd-vkcache",           "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\AMD\\VkCache",           "desc": "AMD Vulkan 缓存" },
-    { "id": "gpu-intel-shadercache",     "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Intel\\ShaderCache",     "desc": "Intel 着色器缓存" },
-    { "id": "gpu-d3dscache",             "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\D3DSCache",              "desc": "Direct3D 着色器缓存" },
-    { "id": "gpu-nvidia-ota",            "tier": 1, "type": "clear", "path": "%PROGRAMDATA%\\NVIDIA Corporation\\NVIDIA app\\UpdateFramework\\ota-artifacts", "desc": "NVIDIA App 已下载的驱动安装包" },
-    { "id": "gpu-nvidia-downloader",     "tier": 1, "type": "clear", "path": "%PROGRAMDATA%\\NVIDIA Corporation\\Downloader", "desc": "NVIDIA 下载器缓存" },
-    { "id": "gpu-nvidia-extracted",      "tier": 1, "type": "clear", "path": "C:\\NVIDIA",                             "desc": "C:\\NVIDIA 解压的安装包" },
-
-    { "id": "os-temp-windows",           "tier": 1, "type": "clear", "path": "%WINDIR%\\Temp",                          "desc": "Windows 临时文件" },
-    { "id": "os-temp-system",            "tier": 1, "type": "clear", "path": "%WINDIR%\\SystemTemp",                    "desc": "Windows 服务临时文件" },
-    { "id": "os-temp-user",              "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Temp",                    "desc": "用户临时文件" },
-    { "id": "os-temp-low",               "tier": 1, "type": "clear", "path": "%USERPROFILE%\\AppData\\LocalLow\\Temp",  "desc": "LocalLow 临时文件" },
-    { "id": "os-root-temp",              "tier": 1, "type": "clear", "path": "C:\\Temp",                                "desc": "C:\\Temp" },
-    { "id": "os-logs",                   "tier": 1, "type": "clear", "path": "%WINDIR%\\Logs",                          "desc": "Windows 日志" },
-    { "id": "os-panther",                "tier": 1, "type": "clear", "path": "%WINDIR%\\Panther",                       "desc": "Windows 安装日志" },
-    { "id": "os-wer-machine",            "tier": 1, "type": "clear", "path": "%PROGRAMDATA%\\Microsoft\\Windows\\WER",  "desc": "错误报告队列 (机器)" },
-    { "id": "os-wer-user",               "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\WER", "desc": "错误报告队列 (用户)" },
-    { "id": "os-crashdumps",             "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\CrashDumps",              "desc": "崩溃转储" },
-    { "id": "os-livekernelreports",      "tier": 1, "type": "clear", "path": "%WINDIR%\\LiveKernelReports",             "desc": "内核实时报告" },
-    { "id": "os-minidump",               "tier": 1, "type": "clear", "path": "%WINDIR%\\Minidump",                      "desc": "小型转储文件" },
-    { "id": "os-webcache",               "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\WebCache", "desc": "Windows WebCache" },
-    { "id": "os-wincaches",              "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\Caches", "desc": "Windows 图标数据库" },
-    { "id": "os-inetcache",              "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\INetCache", "desc": "IE/系统网络缓存" },
-    { "id": "os-wu-download",            "tier": 1, "type": "clear", "path": "%WINDIR%\\SoftwareDistribution\\Download", "desc": "Windows 更新下载缓存" },
-    { "id": "os-do-cache",               "tier": 1, "type": "clear", "path": "%WINDIR%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization", "desc": "传递优化缓存" },
-    { "id": "os-thumbnails",             "tier": 1, "type": "files", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer", "filter": "thumbcache_*.db", "desc": "缩略图缓存" },
-    { "id": "os-iconcache",              "tier": 1, "type": "files", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer", "filter": "iconcache_*.db", "desc": "图标缓存" },
-    { "id": "os-sysreset",               "tier": 1, "type": "clear", "path": "C:\\$SysReset",                          "desc": "系统重置残留" },
-    { "id": "os-edgeupdate-download",    "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Microsoft\\EdgeUpdate\\Download", "desc": "Edge 更新下载缓存" },
-    { "id": "os-google-updater",         "tier": 1, "type": "clear", "path": "%ProgramFiles(x86)%\\Google\\GoogleUpdater\\crx_cache", "desc": "Google 更新缓存" },
-    { "id": "os-dism",                   "tier": 1, "type": "dism",  "desc": "WinSxS 组件库清理 (DISM)" },
-    { "id": "os-recyclebin",             "tier": 1, "type": "recyclebin", "desc": "回收站" },
-
-    { "id": "browser-edge-cache",        "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Cache", "desc": "Edge 缓存 (所有配置文件)" },
-    { "id": "browser-edge-codecache",    "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Code Cache", "desc": "Edge 代码缓存" },
-    { "id": "browser-edge-gpucache",     "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\GPUCache", "desc": "Edge GPU 缓存" },
-    { "id": "browser-edge-sw",           "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Service Worker", "desc": "Edge Service Worker" },
-    { "id": "browser-chrome-cache",      "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache", "desc": "Chrome 缓存 (所有配置文件)" },
-    { "id": "browser-chrome-codecache",  "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Code Cache", "desc": "Chrome 代码缓存" },
-    { "id": "browser-chrome-gpucache",   "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\GPUCache", "desc": "Chrome GPU 缓存" },
-    { "id": "browser-chrome-sw",         "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Service Worker", "desc": "Chrome Service Worker" },
-    { "id": "browser-firefox-cache",     "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2", "desc": "Firefox 缓存" },
-
-    { "id": "dev-npm-cache",             "tier": 1, "type": "delete", "path": "%LOCALAPPDATA%\\npm-cache",              "desc": "npm 缓存" },
-    { "id": "dev-npm-roaming",           "tier": 1, "type": "delete", "path": "%APPDATA%\\npm-cache",                   "desc": "npm 缓存 (roaming)" },
-    { "id": "dev-uv-cache",              "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\uv\\cache",              "desc": "uv 缓存" },
-    { "id": "dev-pip-cache",             "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\pip\\cache",             "desc": "pip 缓存" },
-    { "id": "dev-pip-cache-home",        "tier": 1, "type": "clear",  "path": "%USERPROFILE%\\.cache\\pip",             "desc": "pip 缓存 (.cache)" },
-    { "id": "dev-electron",              "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\electron",               "desc": "electron 下载缓存" },
-    { "id": "dev-yarn-cache",            "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\Yarn\\Cache",            "desc": "Yarn 缓存" },
-    { "id": "dev-pnpm-store",            "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\pnpm-store",             "desc": "pnpm store" },
-    { "id": "dev-go-build",              "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\go-build",               "desc": "Go 构建缓存" },
-    { "id": "dev-gradle-transforms",     "tier": 2, "type": "clear",  "path": "%USERPROFILE%\\.gradle\\caches\\transforms-3", "desc": "Gradle transforms 缓存" },
-    { "id": "dev-gradle-buildcache",     "tier": 2, "type": "clear",  "path": "%USERPROFILE%\\.gradle\\build-cache-1",  "desc": "Gradle 构建缓存" },
-    { "id": "dev-nuget-http",            "tier": 2, "type": "clear",  "path": "%USERPROFILE%\\.nuget\\v3-cache",        "desc": "NuGet HTTP 缓存" },
-    { "id": "dev-conda-pkgs",            "tier": 2, "type": "clear",  "path": "%USERPROFILE%\\.conda\\pkgs",            "desc": "conda 包缓存" },
-
-    { "id": "app-updaters",              "tier": 1, "type": "updater-scan", "path": "%LOCALAPPDATA%", "pattern": "-updater$", "desc": "应用更新残留目录" },
-    { "id": "app-roblox-downloads",      "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\Roblox\\Downloads",      "desc": "Roblox 下载缓存" },
-    { "id": "app-roblox-logs",           "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\Roblox\\logs",           "desc": "Roblox 日志" },
-    { "id": "app-vscode-cache",          "tier": 1, "type": "clear",  "path": "%APPDATA%\\Code\\Cache",                 "desc": "VS Code 缓存" },
-    { "id": "app-vscode-cacheddata",     "tier": 1, "type": "clear",  "path": "%APPDATA%\\Code\\CachedData",            "desc": "VS Code 缓存数据" },
-    { "id": "app-vscode-logs",           "tier": 1, "type": "clear",  "path": "%APPDATA%\\Code\\logs",                  "desc": "VS Code 日志" },
-    { "id": "app-office-filecache",      "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\Microsoft\\Office\\16.0\\OfficeFileCache", "desc": "Office 文档缓存" },
-    { "id": "app-onedrive-logs",         "tier": 1, "type": "clear",  "path": "%LOCALAPPDATA%\\Microsoft\\OneDrive\\logs", "desc": "OneDrive 日志" },
-    { "id": "app-teams-cache",           "tier": 2, "type": "clear",  "path": "%APPDATA%\\Microsoft\\Teams\\Cache",     "desc": "Teams (旧版) 缓存" },
-
-    { "id": "launcher-steam-htmlcache",  "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Steam\\htmlcache",       "desc": "Steam htmlcache" },
-    { "id": "launcher-steam-logs-local", "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Steam\\logs",            "desc": "Steam 日志" },
-    { "id": "launcher-steam-appcache",   "tier": 1, "type": "clear", "path": "%ProgramFiles(x86)%\\Steam\\appcache",   "desc": "Steam appcache" },
-    { "id": "launcher-steam-logs",       "tier": 1, "type": "clear", "path": "%ProgramFiles(x86)%\\Steam\\logs",       "desc": "Steam 日志 (安装目录)" },
-    { "id": "launcher-ubisoft-user",     "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Ubisoft Game Launcher\\cache", "desc": "Ubisoft 启动器缓存" },
-    { "id": "launcher-ubisoft-install",  "tier": 1, "type": "clear", "path": "%ProgramFiles(x86)%\\Ubisoft\\Ubisoft Game Launcher\\cache", "enabled": false, "desc": "Ubisoft 启动器缓存（安装目录内的那份，默认关闭以免影响安装识别）" },
-    { "id": "launcher-ubisoft-logs",     "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Ubisoft Game Launcher\\logs", "desc": "Ubisoft 启动器日志" },
-    { "id": "launcher-battlenet-cache",  "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Battle.net\\Cache",      "desc": "Battle.net 缓存" },
-    { "id": "launcher-battlenet-browser","tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Battle.net\\BrowserCaches", "desc": "Battle.net 浏览器缓存" },
-    { "id": "launcher-riot-logs",        "tier": 1, "type": "files", "path": "%LOCALAPPDATA%\\Riot Games", "filter": "*.log", "recurse": true, "desc": "Riot 日志文件（只删 .log，不碰安装账本）" },
-    { "id": "launcher-riot-dumps",       "tier": 1, "type": "files", "path": "%LOCALAPPDATA%\\Riot Games", "filter": "*.dmp", "recurse": true, "desc": "Riot 崩溃转储（只删 .dmp）" },
-    { "id": "launcher-riot-metadata",    "tier": 1, "type": "clear", "path": "%PROGRAMDATA%\\Riot Games\\Metadata", "enabled": false, "desc": "禁止清理：Riot 安装元数据（删了游戏会要求重新安装修复）" },
-    { "id": "launcher-riot-cache-roam",  "tier": 1, "type": "clear", "path": "%APPDATA%\\Riot Client\\Cache",       "enabled": false, "desc": "Riot 客户端缓存（默认关闭，保险起见）" },
-    { "id": "launcher-riot-client-ux",   "tier": 1, "type": "clear", "path": "%APPDATA%\\riot-client-ux\\Cache",    "enabled": false, "desc": "Riot 界面缓存（默认关闭，保险起见）" },
-    { "id": "launcher-epic-webcache",    "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache_4430", "desc": "Epic 启动器 webcache" },
-    { "id": "launcher-epic-logs",        "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\Logs", "desc": "Epic 启动器日志" },
-    { "id": "launcher-ea-logs",          "tier": 1, "type": "clear", "path": "%LOCALAPPDATA%\\Electronic Arts\\EA Desktop\\Logs", "desc": "EA 桌面端日志" },
-    { "id": "launcher-ea-ac-cache",      "tier": 1, "type": "clear", "path": "%APPDATA%\\EA\\AC\\Cache",               "desc": "EA 应用缓存" },
-
-    { "id": "t2-shader-precache",        "tier": 2, "type": "files", "path": "%LOCALAPPDATA%", "filter": "*.ushaderprecache", "recurse": true, "desc": "游戏着色器预编译文件 (全盘扫描)" },
-    { "id": "t2-shader-precache-pd",     "tier": 2, "type": "files", "path": "%PROGRAMDATA%", "filter": "*.ushaderprecache", "recurse": true, "desc": "游戏着色器预编译文件 (ProgramData)" },
-    { "id": "t2-pipeline-cache",         "tier": 2, "type": "files", "path": "%USERPROFILE%\\Documents", "filter": "*PipelineCache*", "recurse": true, "desc": "D3D/Vulkan 管线缓存" },
-    { "id": "t2-farcry-pipelines",       "tier": 2, "type": "files", "path": "%USERPROFILE%\\Documents\\My Games", "filter": "*_pipelines.bin", "recurse": true, "desc": "Far Cry 管线缓存" },
-    { "id": "t2-pso-cache",              "tier": 2, "type": "files", "path": "%USERPROFILE%\\Saved Games", "filter": "*psoCache*", "recurse": true, "desc": "Apex PSO 缓存" },
-    { "id": "t2-codex-runtimes",         "tier": 2, "type": "clear", "path": "%USERPROFILE%\\.cache\\codex-runtimes", "desc": "Codex 运行时下载" },
-    { "id": "t2-hf-cache",               "tier": 2, "type": "clear", "path": "%USERPROFILE%\\.cache\\huggingface",    "desc": "HuggingFace 模型缓存" },
-    { "id": "t2-playwright",             "tier": 2, "type": "clear", "path": "%LOCALAPPDATA%\\ms-playwright", "enabled": false, "desc": "Playwright 浏览器 (需重新下载)" },
-
-    { "id": "t3-recovery-customizations","tier": 3, "type": "clear", "path": "C:\\Recovery\\Customizations", "enabled": false, "desc": "OEM 重置镜像 (重置此电脑时不再恢复预装应用)" },
-    { "id": "t3-roblox-versions",        "tier": 3, "type": "keepnewest", "path": "%LOCALAPPDATA%\\Roblox\\Versions", "keep": 1, "enabled": false, "desc": "Roblox 只保留最新版本" }
+    {
+      "id": "os-temp-windows",
+      "category": "system",
+      "type": "clear",
+      "path": "%WINDIR%\\Temp",
+      "desc": "Windows 临时文件夹",
+      "detail": "正在被程序占用的文件会自动跳过。",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-temp-system",
+      "category": "system",
+      "type": "clear",
+      "path": "%WINDIR%\\SystemTemp",
+      "desc": "系统服务临时文件夹 (SystemTemp)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-temp-user",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Temp",
+      "desc": "用户临时文件 (TEMP)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-temp-low",
+      "category": "system",
+      "type": "clear",
+      "path": "%USERPROFILE%\\AppData\\LocalLow\\Temp",
+      "desc": "LocalLow 临时文件",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-root-temp",
+      "category": "system",
+      "type": "clear",
+      "path": "C:\\Temp",
+      "desc": "C:\\Temp 根目录临时文件",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-logs",
+      "category": "system",
+      "type": "clear",
+      "path": "%WINDIR%\\Logs",
+      "desc": "Windows 日志目录",
+      "detail": "包含 CBS、DISM 等安装/维护日志。",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-panther",
+      "category": "system",
+      "type": "clear",
+      "path": "%WINDIR%\\Panther",
+      "desc": "系统安装 / 升级日志 (Panther)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-wer-machine",
+      "category": "system",
+      "type": "clear",
+      "path": "%PROGRAMDATA%\\Microsoft\\Windows\\WER",
+      "desc": "Windows 错误报告队列 (机器级)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-wer-user",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\WER",
+      "desc": "Windows 错误报告队列 (用户级)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-crashdumps",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\CrashDumps",
+      "desc": "程序崩溃转储 (CrashDumps)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-livekernelreports",
+      "category": "system",
+      "type": "clear",
+      "path": "%WINDIR%\\LiveKernelReports",
+      "desc": "内核实时转储报告",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-minidump",
+      "category": "system",
+      "type": "clear",
+      "path": "%WINDIR%\\Minidump",
+      "desc": "蓝屏小内存转储 (Minidump)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-memorydmp",
+      "category": "system",
+      "type": "files",
+      "path": "%WINDIR%",
+      "filter": "MEMORY.DMP",
+      "recurse": false,
+      "desc": "系统内存转储文件 (MEMORY.DMP)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-inetcache",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\INetCache",
+      "desc": "WinINet 系统网络缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-webcache",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\WebCache",
+      "desc": "Windows WebCache 数据库",
+      "detail": "部分文件被系统占用时会跳过。",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-wincaches",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\Caches",
+      "desc": "资源管理器缓存数据库",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-thumbnails",
+      "category": "system",
+      "type": "files",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer",
+      "filter": "thumbcache_*.db",
+      "recurse": false,
+      "desc": "缩略图缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-iconcache",
+      "category": "system",
+      "type": "files",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer",
+      "filter": "iconcache_*.db",
+      "recurse": false,
+      "desc": "图标缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-wu-download",
+      "category": "system",
+      "type": "clear",
+      "path": "%WINDIR%\\SoftwareDistribution\\Download",
+      "desc": "Windows 更新下载缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-do-cache",
+      "category": "system",
+      "type": "clear",
+      "path": "%WINDIR%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization",
+      "desc": "传递优化 (Delivery Optimization) 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-fontcache",
+      "category": "system",
+      "type": "clear",
+      "path": "%WINDIR%\\ServiceProfiles\\LocalService\\AppData\\Local\\FontCache",
+      "desc": "字体缓存（会自动重建）",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-cryptnet",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\CryptnetUrlCache",
+      "desc": "证书 / CRL 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-tsclient",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Terminal Server Client\\Cache",
+      "desc": "远程桌面客户端缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-edgeupdate-download",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\EdgeUpdate\\Download",
+      "desc": "Edge 更新下载缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-google-updater",
+      "category": "system",
+      "type": "clear",
+      "path": "%ProgramFiles(x86)%\\Google\\GoogleUpdater\\crx_cache",
+      "desc": "Google 更新器 crx 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-appx-inetcache",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Packages\\*\\AC\\INetCache",
+      "desc": "商店应用网络缓存 (INetCache)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-appx-tempstate",
+      "category": "system",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Packages\\*\\TempState",
+      "desc": "商店应用临时状态 (TempState)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "os-recyclebin",
+      "category": "system",
+      "type": "recyclebin",
+      "path": "C:\\$Recycle.Bin",
+      "desc": "回收站 (C 盘)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-edge-cache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Cache",
+      "desc": "Edge 网页缓存（所有配置文件）",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-edge-codecache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Code Cache",
+      "desc": "Edge 代码缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-edge-gpucache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\GPUCache",
+      "desc": "Edge GPU 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-edge-sw",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Service Worker",
+      "desc": "Edge Service Worker 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-edge-shaders",
+      "category": "browser",
+      "type": "clear",
+      "paths": [
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\ShaderCache",
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\GrShaderCache",
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\DawnCache",
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\DawnGraphiteCache",
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\DawnWebGPUCache"
+      ],
+      "desc": "Edge 着色器 / 图形缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-edge-crashpad",
+      "category": "browser",
+      "type": "clear",
+      "paths": [
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Crashpad",
+        "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Crashpad"
+      ],
+      "desc": "Edge 崩溃报告缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-chrome-cache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache",
+      "desc": "Chrome 网页缓存（所有配置文件）",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-chrome-codecache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Code Cache",
+      "desc": "Chrome 代码缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-chrome-gpucache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\GPUCache",
+      "desc": "Chrome GPU 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-chrome-sw",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Service Worker",
+      "desc": "Chrome Service Worker 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-chrome-shaders",
+      "category": "browser",
+      "type": "clear",
+      "paths": [
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\ShaderCache",
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\GrShaderCache",
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\DawnCache",
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\DawnGraphiteCache",
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\DawnWebGPUCache"
+      ],
+      "desc": "Chrome 着色器 / 图形缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-chrome-crashpad",
+      "category": "browser",
+      "type": "clear",
+      "paths": [
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Crashpad",
+        "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Crashpad"
+      ],
+      "desc": "Chrome 崩溃报告缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-firefox-cache",
+      "category": "browser",
+      "type": "clear",
+      "paths": [
+        "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2",
+        "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\startupCache",
+        "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\jumpListCache",
+        "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\thumbnails"
+      ],
+      "desc": "Firefox 网页 / 缩略图缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-brave-cache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Cache",
+      "desc": "Brave 网页缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-opera-cache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%APPDATA%\\Opera Software\\Opera Stable\\Cache",
+      "desc": "Opera 网页缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-vivaldi-cache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Cache",
+      "desc": "Vivaldi 网页缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "browser-360-cache",
+      "category": "browser",
+      "type": "clear",
+      "path": "%APPDATA%\\360se6\\User Data\\*\\Cache",
+      "desc": "360 浏览器缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "app-office-filecache",
+      "category": "apps",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\Office\\16.0\\OfficeFileCache",
+      "desc": "Office 文档缓存 (OfficeFileCache)",
+      "detail": "仅缓存，不含已保存的文档。",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "app-onedrive-logs",
+      "category": "apps",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\OneDrive\\logs",
+      "desc": "OneDrive 日志",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "app-vscode-cache",
+      "category": "apps",
+      "type": "clear",
+      "path": "%APPDATA%\\Code\\Cache",
+      "desc": "VS Code 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "app-vscode-cacheddata",
+      "category": "apps",
+      "type": "clear",
+      "path": "%APPDATA%\\Code\\CachedData",
+      "desc": "VS Code 缓存数据",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "app-vscode-logs",
+      "category": "apps",
+      "type": "clear",
+      "path": "%APPDATA%\\Code\\logs",
+      "desc": "VS Code 日志",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "app-vscode-cpptools",
+      "category": "apps",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Microsoft\\vscode-cpptools",
+      "desc": "VS Code C/C++ 扩展缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "app-roblox-downloads",
+      "category": "apps",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Roblox\\Downloads",
+      "desc": "Roblox 下载缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "app-roblox-logs",
+      "category": "apps",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Roblox\\logs",
+      "desc": "Roblox 日志",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "app-teams-cache",
+      "category": "apps",
+      "type": "clear",
+      "path": "%APPDATA%\\Microsoft\\Teams\\Cache",
+      "desc": "Teams（经典版）缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-npm-cache",
+      "category": "dev",
+      "type": "delete",
+      "path": "%LOCALAPPDATA%\\npm-cache",
+      "desc": "npm 缓存 (npm-cache)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-npm-roaming",
+      "category": "dev",
+      "type": "delete",
+      "path": "%APPDATA%\\npm-cache",
+      "desc": "npm 缓存 (%APPDATA%\\npm-cache)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-uv-cache",
+      "category": "dev",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\uv\\cache",
+      "desc": "uv 包缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-pip-cache",
+      "category": "dev",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\pip\\Cache",
+      "desc": "pip 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-pip-cache-home",
+      "category": "dev",
+      "type": "clear",
+      "path": "%USERPROFILE%\\.cache\\pip",
+      "desc": "pip 缓存 (~/.cache/pip)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-electron",
+      "category": "dev",
+      "type": "clear",
+      "paths": [
+        "%LOCALAPPDATA%\\electron",
+        "%LOCALAPPDATA%\\electron-builder\\Cache"
+      ],
+      "desc": "Electron 下载 / 构建缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-yarn-cache",
+      "category": "dev",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Yarn\\Cache",
+      "desc": "Yarn 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-pnpm-store",
+      "category": "dev",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\pnpm\\store",
+      "desc": "pnpm 内容寻址仓库",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-go-build",
+      "category": "dev",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\go-build",
+      "desc": "Go 构建缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-gradle-transforms",
+      "category": "dev",
+      "type": "clear",
+      "path": "%USERPROFILE%\\.gradle\\caches\\transforms-*",
+      "desc": "Gradle transforms 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-gradle-buildcache",
+      "category": "dev",
+      "type": "clear",
+      "path": "%USERPROFILE%\\.gradle\\caches\\build-cache-1",
+      "desc": "Gradle 构建缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-gradle-wrapper",
+      "category": "dev",
+      "type": "clear",
+      "path": "%USERPROFILE%\\.gradle\\wrapper\\dists",
+      "desc": "Gradle wrapper 下载缓存",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "dev-nuget-http",
+      "category": "dev",
+      "type": "clear",
+      "path": "%USERPROFILE%\\.nuget\\v3-cache",
+      "desc": "NuGet HTTP 缓存",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "dev-nuget-packages",
+      "category": "dev",
+      "type": "clear",
+      "path": "%USERPROFILE%\\.nuget\\packages",
+      "desc": "NuGet 全局包缓存",
+      "detail": "清除后项目需要重新还原包，体积通常很大。",
+      "risk": "notice",
+      "enabled": false,
+      "defaultCheck": false
+    },
+    {
+      "id": "dev-conda-pkgs",
+      "category": "dev",
+      "type": "clear",
+      "paths": [
+        "%USERPROFILE%\\.conda\\pkgs",
+        "%LOCALAPPDATA%\\conda\\conda\\pkgs"
+      ],
+      "desc": "conda 包缓存",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "dev-cargo-cache",
+      "category": "dev",
+      "type": "clear",
+      "path": "%USERPROFILE%\\.cargo\\registry\\cache",
+      "desc": "Cargo 注册表缓存",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "dev-codex-runtimes",
+      "category": "dev",
+      "type": "clear",
+      "path": "%USERPROFILE%\\.cache\\codex-runtimes",
+      "desc": "Codex 运行时下载",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "dev-hf-cache",
+      "category": "dev",
+      "type": "clear",
+      "path": "%USERPROFILE%\\.cache\\huggingface",
+      "desc": "HuggingFace 模型缓存",
+      "detail": "可能包含数十 GB 模型文件，删除后需要重新下载。",
+      "risk": "caution",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "dev-playwright",
+      "category": "dev",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\ms-playwright",
+      "desc": "Playwright 浏览器缓存",
+      "detail": "删除后运行测试会重新下载浏览器。",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "launcher-steam-htmlcache",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Steam\\htmlcache",
+      "desc": "Steam 网页缓存 (htmlcache)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-steam-logs-local",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Steam\\logs",
+      "desc": "Steam 日志 (用户目录)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-steam-appcache",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%ProgramFiles(x86)%\\Steam\\appcache",
+      "desc": "Steam appcache",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "launcher-steam-logs",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%ProgramFiles(x86)%\\Steam\\logs",
+      "desc": "Steam 日志 (安装目录)",
+      "detail": "Steam 安装在自定义目录时此项无效，可用“软件与数据”页识别实际安装目录。",
+      "risk": "safe",
+      "enabled": false,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-steam-codecache",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Steam\\Code Cache",
+      "desc": "Steam 内置浏览器缓存",
+      "risk": "safe",
+      "enabled": false,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-epic-webcache",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache_4430",
+      "desc": "Epic 启动器网页缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-epic-logs",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\Logs",
+      "desc": "Epic 启动器日志",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-battlenet-cache",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Battle.net\\Cache",
+      "desc": "Battle.net 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-battlenet-browser",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Battle.net\\BrowserCaches",
+      "desc": "Battle.net 浏览器缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-battlenet-logs",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Battle.net\\Logs",
+      "desc": "Battle.net 日志",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-ubisoft-cache",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Ubisoft Game Launcher\\cache",
+      "desc": "Ubisoft Connect 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-ubisoft-logs",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Ubisoft Game Launcher\\logs",
+      "desc": "Ubisoft Connect 日志",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-ea-logs",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Electronic Arts\\EA Desktop\\Logs",
+      "desc": "EA app 日志",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-ea-ac-cache",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%APPDATA%\\EA\\AC\\Cache",
+      "desc": "EA 应用缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-riot-logs",
+      "category": "launcher",
+      "type": "files",
+      "path": "%LOCALAPPDATA%\\Riot Games",
+      "filter": "*.log",
+      "recurse": true,
+      "desc": "Riot 日志文件（只删 .log）",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-riot-dumps",
+      "category": "launcher",
+      "type": "files",
+      "path": "%LOCALAPPDATA%\\Riot Games",
+      "filter": "*.dmp",
+      "recurse": true,
+      "desc": "Riot 崩溃转储（只删 .dmp）",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-rockstar-logs",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\Rockstar Games\\Launcher\\logs",
+      "desc": "Rockstar Launcher 日志",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "launcher-gog-cache",
+      "category": "launcher",
+      "type": "clear",
+      "path": "%LOCALAPPDATA%\\GOG.com\\Galaxy\\webcache",
+      "desc": "GOG GALAXY 缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "res-windows-old",
+      "category": "residual",
+      "type": "raw-dir",
+      "path": "C:\\Windows.old*",
+      "desc": "旧 Windows 系统 (Windows.old)",
+      "detail": "删除后无法回滚到上一个 Windows 版本；刚升级完建议保留一段时间。",
+      "risk": "caution",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "res-upgrade-temp",
+      "category": "residual",
+      "type": "raw-dir",
+      "paths": [
+        "C:\\$WINDOWS.~BT",
+        "C:\\$WINDOWS.~WS",
+        "C:\\$SysReset"
+      ],
+      "desc": "升级 / 重置临时文件 ($WINDOWS.~BT / ~WS / $SysReset)",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "res-updater-scan",
+      "category": "residual",
+      "type": "updater-scan",
+      "path": "%LOCALAPPDATA%",
+      "pattern": "-updater$",
+      "desc": "更新器遗留目录 (*-updater)",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "res-package-cache",
+      "category": "residual",
+      "type": "clear",
+      "path": "%PROGRAMDATA%\\Package Cache",
+      "desc": "安装器缓存 (ProgramData\\Package Cache)",
+      "detail": "VS/VC++ 等安装器的离线包；删除后修复或卸载部分程序时可能需要重新下载安装包。",
+      "risk": "caution",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "res-nvidia-installer",
+      "category": "residual",
+      "type": "clear",
+      "path": "C:\\NVIDIA",
+      "desc": "NVIDIA 驱动解压安装包 (C:\\NVIDIA)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "res-nvidia-ota",
+      "category": "residual",
+      "type": "clear",
+      "path": "%PROGRAMDATA%\\NVIDIA Corporation\\NVIDIA app\\UpdateFramework\\ota-artifacts",
+      "desc": "NVIDIA App 已下载的驱动安装包",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "res-nvidia-downloader",
+      "category": "residual",
+      "type": "clear",
+      "path": "%PROGRAMDATA%\\NVIDIA Corporation\\Downloader",
+      "desc": "NVIDIA 下载器缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "res-amd-extracted",
+      "category": "residual",
+      "type": "clear",
+      "path": "C:\\AMD",
+      "desc": "AMD 驱动解压安装包 (C:\\AMD)",
+      "risk": "safe",
+      "enabled": false,
+      "defaultCheck": true
+    },
+    {
+      "id": "res-intel-extracted",
+      "category": "residual",
+      "type": "clear",
+      "path": "C:\\Intel",
+      "desc": "Intel 驱动解压安装包 (C:\\Intel)",
+      "risk": "safe",
+      "enabled": false,
+      "defaultCheck": true
+    },
+    {
+      "id": "sys-dism",
+      "category": "maintenance",
+      "type": "dism",
+      "desc": "WinSxS 组件库清理 (DISM StartComponentCleanup)",
+      "detail": "需要管理员权限，通常需要几分钟。",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "sys-dism-resetbase",
+      "category": "maintenance",
+      "type": "dism",
+      "resetbase": true,
+      "desc": "组件库深度清理 (/ResetBase)",
+      "detail": "清理后已安装的 Windows 更新无法卸载，仅在磁盘紧张时使用。",
+      "risk": "caution",
+      "enabled": false,
+      "defaultCheck": false
+    },
+    {
+      "id": "sys-eventlogs",
+      "category": "maintenance",
+      "type": "eventlogs",
+      "desc": "Windows 事件日志",
+      "detail": "清空所有事件日志；部分日志正在使用时会跳过。",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "sys-restorepoints",
+      "category": "maintenance",
+      "type": "restorepoints",
+      "desc": "系统还原点 / 卷影副本",
+      "detail": "删除所有还原点，之后无法用系统还原回退。",
+      "risk": "caution",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "sys-prefetch",
+      "category": "maintenance",
+      "type": "clear",
+      "path": "%WINDIR%\\Prefetch",
+      "desc": "预取文件 (Prefetch)",
+      "detail": "删除后最近常用程序前几次启动会稍慢。",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "sys-defender-history",
+      "category": "maintenance",
+      "type": "clear",
+      "path": "%PROGRAMDATA%\\Microsoft\\Windows Defender\\Scans\\History\\Store",
+      "desc": "Defender 扫描历史",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "sys-winsxs-temp",
+      "category": "maintenance",
+      "type": "clear",
+      "path": "%WINDIR%\\WinSxS\\Temp",
+      "desc": "WinSxS 临时文件",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "sys-driverstore",
+      "category": "maintenance",
+      "type": "driverstore",
+      "desc": "未使用的旧驱动包 (DriverStore)",
+      "detail": "实验性功能：卸载没有设备在用的旧驱动包。需要管理员权限，建议先创建还原点。",
+      "risk": "caution",
+      "enabled": false,
+      "defaultCheck": false
+    },
+    {
+      "id": "sys-oem-recovery",
+      "category": "maintenance",
+      "type": "clear",
+      "path": "C:\\Recovery\\Customizations",
+      "desc": "OEM 重置镜像 (Recovery\\Customizations)",
+      "detail": "删除后“重置此电脑”不再恢复预装应用。",
+      "risk": "caution",
+      "enabled": false,
+      "defaultCheck": false
+    },
+    {
+      "id": "sys-diskgenius-winpe",
+      "category": "maintenance",
+      "type": "clear",
+      "path": "C:\\DiskGenius_WinPE",
+      "desc": "DiskGenius PE 镜像",
+      "risk": "caution",
+      "enabled": false,
+      "defaultCheck": false
+    },
+    {
+      "id": "priv-recent",
+      "category": "privacy",
+      "type": "clear",
+      "path": "%APPDATA%\\Microsoft\\Windows\\Recent",
+      "desc": "最近使用的文件与跳转列表",
+      "detail": "清空资源管理器“最近使用的文件”和快速访问记录。",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "priv-timeline",
+      "category": "privacy",
+      "type": "files",
+      "path": "%LOCALAPPDATA%\\ConnectedDevicesPlatform",
+      "filter": "ActivitiesCache.db*",
+      "recurse": true,
+      "desc": "Windows 时间线活动记录",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "priv-dns",
+      "category": "privacy",
+      "type": "flushdns",
+      "desc": "DNS 解析缓存 (ipconfig /flushdns)",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "priv-mru",
+      "category": "privacy",
+      "type": "reg-mru",
+      "desc": "运行框 / 资源管理器历史记录 (MRU)",
+      "detail": "清理“运行”记录、地址栏输入记录、最近文档注册表项。",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "od-recyclebin",
+      "category": "otherdrive",
+      "type": "recyclebin",
+      "path": "@DRIVE@\\$Recycle.Bin",
+      "desc": "该盘回收站",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-upgrade-temp",
+      "category": "otherdrive",
+      "type": "raw-dir",
+      "paths": [
+        "@DRIVE@\\Windows.old*",
+        "@DRIVE@\\$WINDOWS.~BT",
+        "@DRIVE@\\$WINDOWS.~WS"
+      ],
+      "desc": "旧系统 / 升级临时文件（该盘曾是系统盘时）",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "od-temp-root",
+      "category": "otherdrive",
+      "type": "clear",
+      "path": "@DRIVE@\\Temp",
+      "desc": "该盘 Temp 目录",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-temp-windows",
+      "category": "otherdrive",
+      "type": "clear",
+      "path": "@DRIVE@\\Windows\\Temp",
+      "desc": "该盘 Windows\\Temp（旧系统盘）",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-wu-download",
+      "category": "otherdrive",
+      "type": "clear",
+      "path": "@DRIVE@\\Windows\\SoftwareDistribution\\Download",
+      "desc": "该盘 Windows 更新下载缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-windows-logs",
+      "category": "otherdrive",
+      "type": "clear",
+      "path": "@DRIVE@\\Windows\\Logs",
+      "desc": "该盘 Windows 日志",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-wer",
+      "category": "otherdrive",
+      "type": "clear",
+      "path": "@DRIVE@\\ProgramData\\Microsoft\\Windows\\WER",
+      "desc": "该盘错误报告缓存",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-nvidia",
+      "category": "otherdrive",
+      "type": "clear",
+      "path": "@DRIVE@\\NVIDIA",
+      "desc": "该盘 NVIDIA 驱动解压包",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-amd",
+      "category": "otherdrive",
+      "type": "clear",
+      "path": "@DRIVE@\\AMD",
+      "desc": "该盘 AMD 驱动解压包",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-intel",
+      "category": "otherdrive",
+      "type": "clear",
+      "path": "@DRIVE@\\Intel",
+      "desc": "该盘 Intel 驱动解压包",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-steam-downloading",
+      "category": "otherdrive",
+      "type": "clear",
+      "paths": [
+        "@DRIVE@\\SteamLibrary\\steamapps\\downloading",
+        "@DRIVE@\\SteamLibrary\\steamapps\\temp",
+        "@DRIVE@\\Steam\\steamapps\\downloading",
+        "@DRIVE@\\Steam\\steamapps\\temp",
+        "@DRIVE@\\Games\\Steam\\steamapps\\downloading",
+        "@DRIVE@\\Games\\Steam\\steamapps\\temp",
+        "@DRIVE@\\Games\\SteamLibrary\\steamapps\\downloading",
+        "@DRIVE@\\Games\\SteamLibrary\\steamapps\\temp"
+      ],
+      "desc": "Steam 下载缓存 (steamapps\\downloading / temp)",
+      "risk": "safe",
+      "enabled": true,
+      "defaultCheck": true
+    },
+    {
+      "id": "od-steam-shadercache",
+      "category": "otherdrive",
+      "type": "clear",
+      "paths": [
+        "@DRIVE@\\SteamLibrary\\steamapps\\shadercache",
+        "@DRIVE@\\Steam\\steamapps\\shadercache",
+        "@DRIVE@\\Games\\Steam\\steamapps\\shadercache",
+        "@DRIVE@\\Games\\SteamLibrary\\steamapps\\shadercache"
+      ],
+      "desc": "Steam 下载着色器缓存 (steamapps\\shadercache)",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    },
+    {
+      "id": "od-epic-vault",
+      "category": "otherdrive",
+      "type": "clear",
+      "path": "@DRIVE@\\ProgramData\\Epic\\EpicGamesLauncher\\VaultCache",
+      "desc": "Epic 启动器保管库缓存",
+      "risk": "notice",
+      "enabled": true,
+      "defaultCheck": false
+    }
   ]
 }

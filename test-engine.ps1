@@ -3,24 +3,66 @@ $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Definition
 . (Join-Path $here 'CleanCEngine.ps1')
 
-$rules = Get-CleanRules -DefaultFile (Join-Path $here 'rules.default.json') -LocalFile (Join-Path $here 'rules.local.json')
-Write-Host ('rules loaded: ' + $rules.Count)
-
-$pick = @('gpu-nvidia-dxcache', 'updater-scan-placeholder', 'os-recyclebin', 'os-thumbnails', 't2-shader-precache', 'app-5e-cache')
-foreach ($id in $pick) {
-    $r = $rules | Where-Object { $_.id -eq $id } | Select-Object -First 1
-    if (-not $r) { Write-Host ('  missing rule: ' + $id); continue }
-    $m = Measure-CleanRule -Rule $r
-    Write-Host ('  {0,-24} type={1,-12} measured={2} MB known={3}' -f $r.id, $r.type, $m.MB, $m.Known)
+$fail = 0
+$catalog = Get-CleanCatalog -DefaultFile (Join-Path $here 'rules.default.json') -LocalFile (Join-Path $here 'rules.local.json')
+$rules = @($catalog.Rules)
+$cats = @($catalog.Categories)
+Write-Host ('rules loaded: {0}   categories: {1}' -f $rules.Count, $cats.Count)
+if ($rules.Count -lt 1) { $fail++ }
+foreach ($r in $rules) {
+    if (-not $r.id -or -not $r.category) { Write-Host ('  BAD RULE: ' + [string]$r.id) -ForegroundColor Red; $fail++ }
+    if ($r.PSObject.Properties['tier']) { Write-Host ('  LEGACY tier field on ' + $r.id) -ForegroundColor Red; $fail++ }
 }
 
 Write-Host ''
-Write-Host 'dry-run invoke on three rules:'
-foreach ($id in @('gpu-nvidia-glcache', 'os-thumbnails', 'app-5e-cache')) {
-    $r = $rules | Where-Object { $_.id -eq $id } | Select-Object -First 1
-    if (-not $r) { continue }
-    $res = Invoke-CleanRule -Rule $r -Apply $false
-    Write-Host ('  {0,-24} wouldFree={1} MB locked={2} skipped={3} note={4}' -f $id, $res.FreedMB, $res.Locked, $res.Skipped, $res.Note)
+Write-Host 'shader cache items:'
+$sh = @(Get-CleanShaderItems -File (Join-Path $here 'shaders.json'))
+$mg = @($sh | Where-Object { $_.migratable -eq $true }).Count
+Write-Host ('  total={0} migratable={1}' -f $sh.Count, $mg)
+if ($sh.Count -lt 1) { $fail++ }
+if ($sh.Count -gt 0) {
+    $one = @($sh | Where-Object { $_.migratable -eq $true } | Select-Object -First 1)
+    if ($one.Count -gt 0) {
+        $sr = Get-CleanShaderRule -Item $one[0]
+        Write-Host ('  rule: {0} type={1} path={2}' -f $sr.id, $sr.type, $sr.path)
+    }
+}
+
+Write-Host ''
+Write-Host 'software profiles:'
+$profs = @(Get-CleanProfiles -File (Join-Path $here 'profiles.json'))
+Write-Host ('  profiles: ' + $profs.Count)
+if ($profs.Count -lt 1) { $fail++ }
+foreach ($pid2 in @('chrome', 'steam')) {
+    $pr = @($profs | Where-Object { $_.id -eq $pid2 } | Select-Object -First 1)
+    if ($pr.Count -eq 0) { Write-Host ('  missing profile: ' + $pid2) -ForegroundColor Yellow; continue }
+    $cr = @(Get-CleanProfileCleanRules -Profile $pr[0])
+    $ml = @(Get-CleanProfileMigrateList -Profile $pr[0])
+    Write-Host ('  {0,-8} cleanRules={1} migrateDirs={2}' -f $pid2, $cr.Count, $ml.Count)
+}
+
+Write-Host ''
+Write-Host 'installed software scan (read only):'
+$soft = @(Get-CleanSoftwareList -Profiles $profs)
+$matched = @($soft | Where-Object { $_.Profile }).Count
+Write-Host ('  apps={0} matchedProfiles={1}' -f $soft.Count, $matched)
+if ($soft.Count -lt 1) { $fail++ }
+
+Write-Host ''
+Write-Host 'fixed drives + other-drive rules:'
+$drv = @(Get-CleanFixedDrives)
+Write-Host ('  drives: ' + (@($drv | ForEach-Object { [string]$_.Drive }) -join ', '))
+if ($drv.Count -lt 1) { $fail++ }
+$od = @($rules | Where-Object { $_.category -eq 'otherdrive' })
+Write-Host ('  otherdrive template rules: ' + $od.Count)
+
+Write-Host ''
+Write-Host 'dry-run measure on sample rules:'
+foreach ($id in @('os-temp-user', 'browser-edge-cache', 'dev-npm-cache', 'launcher-steam-htmlcache', 'od-recyclebin')) {
+    $r = @($rules | Where-Object { $_.id -eq $id } | Select-Object -First 1)
+    if ($r.Count -eq 0) { Write-Host ('  missing rule: ' + $id) -ForegroundColor Yellow; continue }
+    $m = Measure-CleanRule -Rule $r[0]
+    Write-Host ('  {0,-26} type={1,-12} measured={2} MB known={3}' -f $r[0].id, $r[0].type, $m.MB, $m.Known)
 }
 
 Write-Host ''
@@ -32,13 +74,12 @@ foreach ($p in @('C:\', 'C:\Windows', 'C:\Users', 'C:\Windows\System32', "$env:U
 }
 Write-Host ''
 Write-Host 'regression checks (must all be protected):'
-$fail = 0
-foreach ($p in @('C:\ProgramData\Riot Games\Metadata', 'C:\ProgramData\Riot Games\RiotClientInstalls.json')) {
+foreach ($p in @('C:\ProgramData\Riot Games\Metadata', 'C:\ProgramData\Riot Games\RiotClientInstalls.json', 'C:\Windows\Installer', 'C:\Windows\WinSxS')) {
     $r = Test-CleanTargetSafe -Path $p -FileOp $false
     if ($r) { Write-Host ('  OK    {0,-52} -> {1}' -f $p, $r) -ForegroundColor Green }
     else { Write-Host ('  FAIL  {0,-52} -> NOT PROTECTED' -f $p) -ForegroundColor Red; $fail++ }
 }
-if ($fail -gt 0) { Write-Host ('REGRESSION: ' + $fail + ' critical path(s) unprotected') -ForegroundColor Red; exit 4 }
+if ($fail -gt 0) { Write-Host ('FAILED: ' + $fail + ' check(s)') -ForegroundColor Red; exit 4 }
 
 Write-Host ''
 Write-Host 'TEST DONE'

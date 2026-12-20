@@ -1,24 +1,33 @@
 <#
   CleanC.ps1 -- command line front-end. ALL logic lives in CleanCEngine.ps1 (same engine the GUI uses).
-  GUI: app.ps1   |   Rules: rules.default.json (+ rules.local.json)
+  GUI: app.ps1   |   Rules: rules.default.json (+ rules.local.json)   |   Profiles: profiles.json
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1                  # dry run, tier 1
-    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -Apply           # apply tier 1
-    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -Apply -Tier 1,2
-    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListTiers
+    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1                    # dry run, default (safe) items
+    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -Apply             # apply default items
+    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -Apply -All        # include notice / caution items
+    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -Category browser,dev
+    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -List              # print categories + rules
+    powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders       # print shader cache items
+
+  Legacy switches -Tier 1 / 1,2 / 3 are still accepted and mapped:
+    1 = safe defaults, 2 = + notice, 3 = + caution.
 #>
 [CmdletBinding()]
 param(
     [switch]$Apply,
-    [int[]]$Tier = @(1),
+    [string[]]$Category = @(),
+    [switch]$All,
+    [int[]]$Tier = @(),
     [switch]$Quiet,
-    [switch]$ListTiers,
+    [switch]$List,
+    [switch]$ListShaders,
     [string]$Root = '',
     [string]$Log = ''
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $here = $Root
 if (-not $here) { $here = Split-Path -Parent $MyInvocation.MyCommand.Definition }
@@ -27,10 +36,63 @@ if (-not $Log) { $Log = Join-Path $here 'clean-log.txt' }
 
 . (Join-Path $here 'CleanCEngine.ps1')
 
-$rules = Get-CleanRules -DefaultFile (Join-Path $here 'rules.default.json') -LocalFile (Join-Path $here 'rules.local.json')
+$catalog = Get-CleanCatalog -DefaultFile (Join-Path $here 'rules.default.json') -LocalFile (Join-Path $here 'rules.local.json')
+$rules = @($catalog.Rules)
+$cats = @($catalog.Categories)
 if (-not $rules -or $rules.Count -eq 0) {
     Write-Host ('no rules found in ' + $here) -ForegroundColor Red
     exit 3
+}
+$shaderItems = @(Get-CleanShaderItems -File (Join-Path $here 'shaders.json'))
+
+if ($List) {
+    Write-Host ''
+    Write-Host '===== CleanC rule set =====' -ForegroundColor Cyan
+    foreach ($c in $cats) {
+        Write-Host ('--- {0}  ({1}) ---' -f $c.id, $c.name) -ForegroundColor Yellow
+        foreach ($r in @($rules | Where-Object { $_.category -eq $c.id })) {
+            $state = 'on '
+            if ($r.enabled -eq $false) { $state = 'off' }
+            $chk = '   '
+            if ($r.defaultCheck -eq $true) { $chk = '[x]' }
+            Write-Host ('  {0} {1}  {2,-34} {3,-46} {4}' -f $chk, $state, $r.id, $r.desc, $r.risk)
+        }
+    }
+    Write-Host ''
+    exit 0
+}
+
+if ($ListShaders) {
+    Write-Host ''
+    Write-Host '===== CleanC shader caches =====' -ForegroundColor Cyan
+    foreach ($it in $shaderItems) {
+        $mg = ''
+        if ($it.migratable -eq $true) { $mg = 'migratable' }
+        Write-Host ('  [{0}] {1,-12} {2,-24} {3}' -f $it.group, $it.id, $it.desc, $mg)
+    }
+    Write-Host ''
+    exit 0
+}
+
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$freeBefore = Get-CleanFreeBytes -Drive 'C:'
+
+# ---- decide which rules run ----
+$allowNotice = $All.IsPresent
+$allowCaution = $All.IsPresent
+if ($Tier.Count -gt 0) {
+    if ($Tier -contains 2) { $allowNotice = $true }
+    if ($Tier -contains 3) { $allowNotice = $true; $allowCaution = $true }
+}
+$selected = New-Object System.Collections.Generic.List[object]
+foreach ($r in $rules) {
+    if ($r.enabled -eq $false) { continue }
+    if ($Category.Count -gt 0 -and ($Category -notcontains [string]$r.category)) { continue }
+    $want = ($r.defaultCheck -eq $true)
+    if ($r.risk -eq 'notice' -and $allowNotice) { $want = $true }
+    if ($r.risk -eq 'caution' -and $allowCaution) { $want = $true }
+    if ($r.risk -eq 'caution' -and -not $allowCaution -and $r.defaultCheck -eq $true) { $want = $false }
+    if ($want) { $selected.Add($r) }
 }
 
 $script:Lines = New-Object System.Collections.Generic.List[string]
@@ -40,23 +102,12 @@ function Say {
     $script:Lines.Add(('{0}  {1}' -f (Get-Date -Format 'HH:mm:ss'), $Text))
 }
 
-if ($ListTiers) {
-    Write-Host ''
-    Write-Host '===== CleanC rule set =====' -ForegroundColor Cyan
-    foreach ($r in $rules) {
-        $state = 'on '
-        if ($r.enabled -eq $false) { $state = 'off' }
-        Write-Host ('  tier {0}  [{1}]  {2,-32} {3}' -f $r.tier, $state, $r.id, $r.desc)
-    }
-    Write-Host ''
-    exit 0
-}
-
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$freeBefore = Get-CleanFreeBytes -Drive 'C:'
-
 Say ''
-Say ('===== CleanC  |  {0}  |  tiers {1}  |  admin: {2} =====' -f $(if ($Apply) { 'APPLY' } else { 'DRY RUN' }), ($Tier -join ','), $isAdmin) 'Cyan'
+$mode = 'DRY RUN'
+if ($Apply) { $mode = 'APPLY' }
+$catLabel = 'all'
+if ($Category.Count -gt 0) { $catLabel = ($Category -join ',') }
+Say ('===== CleanC  |  {0}  |  categories: {1}  |  selected: {2}  |  admin: {3} =====' -f $mode, $catLabel, $selected.Count, $isAdmin) 'Cyan'
 if (-not $isAdmin) { Say 'NOT elevated: system folders will be skipped (right-click > Run as administrator)' 'Yellow' }
 Say ('Free before: {0:N2} GB     rules: {1}' -f ($freeBefore / 1GB), $rules.Count) 'Cyan'
 Say ('Log: {0}' -f $Log) 'DarkGray'
@@ -65,26 +116,9 @@ $rows = New-Object System.Collections.Generic.List[object]
 $totalFreed = 0.0
 $totalLocked = 0
 
-foreach ($r in $rules) {
-    if ($r.enabled -eq $false) { continue }
-    if (-not ($Tier -contains [int]$r.tier)) { continue }
+foreach ($r in $selected) {
     $label = [string]$r.desc
     if (-not $label) { $label = [string]$r.id }
-
-    if ($r.type -eq 'dism') {
-        Say ''
-        Say '--- component store (DISM) ---' 'Yellow'
-        if ($Apply) {
-            Say '  running dism /StartComponentCleanup ...' 'DarkGray'
-            $null = Invoke-CleanRule -Rule $r -Apply $true
-            Say '  dism done'
-        } else {
-            Say '  (dry run - skipped)'
-        }
-        continue
-    }
-    if ($r.type -eq 'recyclebin') { Say ''; Say '--- recycle bin ---' 'Yellow' }
-
     $res = Invoke-CleanRule -Rule $r -Apply:$Apply
     if ($res.FreedMB -le 0) {
         if ($res.Note) { Say ('  skip (' + $res.Note + '): ' + $label) 'DarkGray' }
@@ -112,11 +146,11 @@ if ($Apply) {
 } else {
     Say ('DRY RUN: {0:N2} GB of candidates found. Re-run with -Apply to delete.' -f ($totalFreed / 1GB)) 'Yellow'
 }
-$dx = Get-CleanBytes ([Environment]::ExpandEnvironmentVariables('%LOCALAPPDATA%\NVIDIA\DXCache'))
-if ($dx -gt 4GB) {
-    Say ('WARNING: NVIDIA DXCache is {0:N2} GB - cap the shader cache size in the NVIDIA app to keep it down.' -f ($dx / 1GB)) 'Red'
-}
 
-$script:Lines | Add-Content -LiteralPath $Log -Encoding UTF8
-Add-Content -LiteralPath $Log -Value '' -Encoding UTF8
+try {
+    if ($script:Lines.Count -gt 0) {
+        Add-Content -LiteralPath $Log -Value '' -Encoding UTF8
+        $script:Lines | Add-Content -LiteralPath $Log -Encoding UTF8
+    }
+} catch { }
 exit 0
