@@ -11,8 +11,16 @@
 param([string]$Root = '', [switch]$SelfTest, [switch]$ShaderDialog, [string]$ShotDir = '')
 
 $ErrorActionPreference = 'Stop'
+$script:StartLog = Join-Path $env:TEMP 'cleanc-start.log'
+$script:BootSw = [System.Diagnostics.Stopwatch]::StartNew()
+function Log-Start {
+    param([string]$Message)
+    try { Add-Content -LiteralPath $script:StartLog -Value ((Get-Date -Format 'HH:mm:ss') + ('  +{0,5}ms  ' -f $script:BootSw.ElapsedMilliseconds) + $Message) } catch { }
+}
+Log-Start ('--- start ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Log-Start 'boot: winforms assemblies loaded'
 try {
     Add-Type @"
 using System;
@@ -20,17 +28,14 @@ using System.Runtime.InteropServices;
 public class DwmDark {
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    [DllImport("user32.dll")]
+    public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 }
 "@
 } catch { }
+Log-Start 'boot: native helper compiled'
 
 # --- resolve the application folder: must work both as a .ps1 and as a PS2EXE-compiled exe ---
-$script:StartLog = Join-Path $env:TEMP 'cleanc-start.log'
-function Log-Start {
-    param([string]$Message)
-    try { Add-Content -LiteralPath $script:StartLog -Value ((Get-Date -Format 'HH:mm:ss') + '  ' + $Message) } catch { }
-}
-Log-Start ('--- start ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
 
 [System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::CatchException)
 [System.Windows.Forms.Application]::add_ThreadException({
@@ -157,15 +162,22 @@ $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
 $form.AutoScaleMode = 'None'
 
-# window + taskbar icon: the exe embeds CleanC.ico; a loose copy next to the exe covers
-# running from source (powershell -File app.ps1).
+# window + taskbar icon: the compiled exe embeds the multi-size CleanC.ico, so Windows
+# (and the Win11 taskbar) picks the right frame from the exe's icon group at every DPI.
+# Setting Form.Icon would force one fixed 32px bitmap, which makes the taskbar icon
+# blurry and smears the sparkle into a dot - only do that when running from source.
 try {
-    $icoFile = Join-Path $here 'CleanC.ico'
-    if (Test-Path -LiteralPath $icoFile) {
-        $form.Icon = New-Object System.Drawing.Icon($icoFile, 32, 32)
-    } else {
-        $exePath = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-        if ($exePath) { $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exePath) }
+    $script:IsBuiltExe = $false
+    $exePath = ''
+    try { $exePath = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName } catch { }
+    if ($exePath -and ((Split-Path -Leaf $exePath) -ieq 'CleanC.exe')) { $script:IsBuiltExe = $true }
+    if (-not $script:IsBuiltExe) {
+        $icoFile = Join-Path $here 'CleanC.ico'
+        if (Test-Path -LiteralPath $icoFile) {
+            $form.Icon = New-Object System.Drawing.Icon($icoFile, 32, 32)
+        } elseif ($exePath) {
+            $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exePath)
+        }
     }
 } catch { Log-Start ('icon: ' + $_.Exception.Message) }
 
@@ -350,6 +362,7 @@ function Apply-ThemeRecurse {
 
 function Apply-Theme {
     param([switch]$Force)
+    $swT = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         $mode = [string]$script:Settings.theme
         $dark = $false
@@ -374,6 +387,7 @@ function Apply-Theme {
     } catch {
         Log-Start ('theme error: ' + $_.Exception.Message + ' STACK ' + $_.ScriptStackTrace)
     }
+    Log-Start ('  (Apply-Theme ' + $swT.ElapsedMilliseconds + 'ms)')
 }
 
 # --- build the shell: header (top), sidebar (left), status (bottom), content (fill) ---
@@ -519,6 +533,7 @@ function Update-NavStyle {
 function Show-Page {
     param([string]$Name)
     if (-not $script:PagePanels.ContainsKey($Name)) { return }
+    $swP = [System.Diagnostics.Stopwatch]::StartNew()
     $script:PageName = $Name
     foreach ($k in @($script:PagePanels.Keys)) {
         $script:PagePanels[$k].Visible = ($k -eq $Name)
@@ -528,6 +543,7 @@ function Show-Page {
     Reset-Progress
     $fn = 'OnShowPage_' + $Name
     if (Test-Path -LiteralPath ('function:' + $fn)) { try { & $fn } catch { Log-Start ('page show error ' + $Name + ': ' + $_.Exception.Message) } }
+    Log-Start ('  (Show-Page ' + $Name + ' ' + $swP.ElapsedMilliseconds + 'ms)')
 }
 
 function Start-Elevated {
@@ -548,6 +564,7 @@ function Start-Elevated {
 }
 
 function Update-HeaderInfo {
+    $swH = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
         $free = 0.0; $total = 0.0
@@ -566,11 +583,27 @@ function Update-HeaderInfo {
         $script:LblFree.Size = New-Object System.Drawing.Size(250, 20)
         $script:LblFree.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
     } catch { }
+    Log-Start ('  (Update-HeaderInfo ' + $swH.ElapsedMilliseconds + 'ms)')
 }
 $header.Add_Resize({ Update-HeaderInfo })
 $form.Add_Shown({
+        Log-Start 'form shown'
         Update-HeaderInfo
         Update-NavStyle
+        try {
+            if ($script:IsBuiltExe) {
+                # WinForms would fall back to its generic wfc.ico; instead push our own frames
+                # (24px plain C for the title bar, 64px for Alt+Tab) and leave the taskbar to
+                # read the exe's multi-size icon group
+                $icoPath = Join-Path $here 'CleanC.ico'
+                if (Test-Path -LiteralPath $icoPath) {
+                    $script:IconSmall = New-Object System.Drawing.Icon($icoPath, 24, 24)
+                    $script:IconBig = New-Object System.Drawing.Icon($icoPath, 64, 64)
+                    [void][DwmDark]::SendMessage($form.Handle, 0x0080, [IntPtr]0, $script:IconSmall.Handle)
+                    [void][DwmDark]::SendMessage($form.Handle, 0x0080, [IntPtr]1, $script:IconBig.Handle)
+                }
+            }
+        } catch { }
     })
 
 $themeTimer = New-Object System.Windows.Forms.Timer
@@ -582,11 +615,14 @@ $themeTimer.Start()
 foreach ($pf in @('page-clean.ps1', 'page-shader.ps1', 'page-apps.ps1', 'page-drives.ps1', 'page-settings.ps1')) {
     $full = Join-Path $here $pf
     if (Test-Path -LiteralPath $full) {
+        $t0 = $script:BootSw.ElapsedMilliseconds
         . $full
+        Log-Start ('page ' + $pf + ' ' + ($script:BootSw.ElapsedMilliseconds - $t0) + 'ms')
     } else {
         Log-Start ('WARNING: page file missing: ' + $pf)
     }
 }
+Log-Start 'pages built'
 
 # --- navigation buttons (after pages registered their panels) ---
 $navKeys = @('clean', 'shader', 'apps', 'drives', 'settings')
@@ -667,4 +703,5 @@ if ($SelfTest) {
 
 if ($ShaderDialog) { Show-Page 'shader' } else { Show-Page 'clean' }
 Apply-Theme -Force
+Log-Start 'boot: theme applied, showing form'
 [void]$form.ShowDialog()
