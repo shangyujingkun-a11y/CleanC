@@ -46,7 +46,7 @@ if (-not $runtimeOnly) {
 
     Write-Host ''
     Write-Host '===== 2. dist in sync with sources =====' -ForegroundColor Cyan
-    $shared = @('CleanCEngine.ps1', 'page-clean.ps1', 'page-shader.ps1', 'page-apps.ps1', 'page-drives.ps1', 'page-settings.ps1', 'rules.default.json', 'rules.local.json', 'profiles.json', 'shaders.json', 'ui-text.json', 'discover.ps1', 'test-engine.ps1', 'check-project.ps1', 'README.md')
+    $shared = @('CleanCEngine.ps1', 'page-clean.ps1', 'page-shader.ps1', 'page-apps.ps1', 'page-drives.ps1', 'page-settings.ps1', 'rules.default.json', 'rules.local.json', 'profiles.json', 'shaders.json', 'ui-text.json', 'discover.ps1', 'test-engine.ps1', 'check-project.ps1', 'README.md', 'CleanC.ico')
     foreach ($n in $shared) {
         $a = Join-Path $portable $n
         $b = Join-Path $dist $n

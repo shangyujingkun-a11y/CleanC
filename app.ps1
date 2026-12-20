@@ -157,6 +157,18 @@ $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
 $form.AutoScaleMode = 'None'
 
+# window + taskbar icon: the exe embeds CleanC.ico; a loose copy next to the exe covers
+# running from source (powershell -File app.ps1).
+try {
+    $icoFile = Join-Path $here 'CleanC.ico'
+    if (Test-Path -LiteralPath $icoFile) {
+        $form.Icon = New-Object System.Drawing.Icon($icoFile, 32, 32)
+    } else {
+        $exePath = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        if ($exePath) { $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exePath) }
+    }
+} catch { Log-Start ('icon: ' + $_.Exception.Message) }
+
 # ---------------------------------------------------------------- layout skeleton
 $script:Pal = @{}
 $script:ThemeTimerOn = $false

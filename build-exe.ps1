@@ -19,6 +19,21 @@ param([string]$OutDir = '', [string]$IconFile = '')
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Definition
 if (-not $OutDir) { $OutDir = Join-Path $here 'dist' }
+if (-not $IconFile) {
+    $defaultIcon = Join-Path $here 'CleanC.ico'
+    if (Test-Path -LiteralPath $defaultIcon) { $IconFile = $defaultIcon }
+}
+
+# --- exe file version comes from version.txt (v2.1.0 -> 2.1.0.0) ---
+$fileVersion = '2.0.0.0'
+try {
+    $vraw = ([string](Get-Content -LiteralPath (Join-Path $here 'version.txt') -Raw)).Trim()
+    if ($vraw -match '^v?(\d+)\.(\d+)(?:\.(\d+))?') {
+        $v3 = '0'
+        if ($Matches[3]) { $v3 = $Matches[3] }
+        $fileVersion = ('{0}.{1}.{2}.0' -f $Matches[1], $Matches[2], $v3)
+    }
+} catch { }
 
 Write-Host ''
 Write-Host '===== CleanC exe builder =====' -ForegroundColor Cyan
@@ -69,10 +84,12 @@ $args = @{
     description  = 'Universal cleanup, shader caches, per-app data, extra drives (CleanC)'
     product      = 'CleanC'
     company      = 'local'
-    version      = '2.0.0.0'
+    version      = $fileVersion
     verbose      = $false
 }
 if ($IconFile -and (Test-Path -LiteralPath $IconFile)) { $args['iconFile'] = $IconFile }
+Write-Host ('icon     : ' + $(if ($args['iconFile']) { $IconFile } else { '(default)' })) -ForegroundColor Green
+Write-Host ('version  : ' + $fileVersion) -ForegroundColor Green
 
 Write-Host 'compiling...' -ForegroundColor Yellow
 Invoke-PS2EXE @args
@@ -83,7 +100,7 @@ if (-not (Test-Path -LiteralPath $exe)) {
 }
 
 # --- 3. copy the files the exe needs next to it ---
-$deps = @('CleanCEngine.ps1', 'page-clean.ps1', 'page-shader.ps1', 'page-apps.ps1', 'page-drives.ps1', 'page-settings.ps1', 'rules.default.json', 'rules.local.json', 'profiles.json', 'shaders.json', 'ui-text.json', 'version.txt', 'discover.ps1', 'README.md', 'test-engine.ps1', 'check-project.ps1')
+$deps = @('CleanCEngine.ps1', 'page-clean.ps1', 'page-shader.ps1', 'page-apps.ps1', 'page-drives.ps1', 'page-settings.ps1', 'rules.default.json', 'rules.local.json', 'profiles.json', 'shaders.json', 'ui-text.json', 'version.txt', 'discover.ps1', 'README.md', 'test-engine.ps1', 'check-project.ps1', 'CleanC.ico')
 foreach ($d in $deps) {
     $src = Join-Path $here $d
     if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $OutDir -Force }

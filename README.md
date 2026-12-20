@@ -61,7 +61,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
 | `update.ps1` | 一键：build → check →（`-Zip`）打发布包 →（`-Push`）提交推送。 |
 | `verify-exe.ps1` | 启动 `dist\CleanC.exe -SelfTest` 并等待 `selftest-result.txt`。 |
 | `make-zip.ps1` | 生成干净的 `CleanC-<version>-dist.zip`（去掉日志/设置/报告）。 |
-| `version.txt` | 版本号（打包与窗口标题用）。 |
+| `CleanC.ico` | 软件图标（蓝底白色圆角 C + 金色清洁星芒；多尺寸 16–256）。`build-exe.ps1` 自动把它嵌进 exe，并拷一份到 `dist\` 供窗口/任务栏图标使用。生成脚本和配色说明在 `icon-src\`。 |
+| `version.txt` | 版本号（打包、exe 文件版本与窗口标题用）。 |
 
 ## 规则字段（`rules.default.json` / `rules.local.json`）
 
