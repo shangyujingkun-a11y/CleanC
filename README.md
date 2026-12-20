@@ -53,7 +53,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
 | `profiles.json` | 软件档案（schema 1）：36 个软件（Chrome/Edge/Firefox/Steam/Epic/Battle.net/Ubisoft/EA 等）。 |
 | `shaders.json` | 着色器缓存项（schema 1）：20 项，14 项可迁移。 |
 | `ui-text.json` | 全部界面文字（UTF-8）。`.ps1` 里不写中文，文案一律放这里。 |
-| `settings.json` | 运行时设置（主题、显示停用项、包含商店应用、迁移目标），可删，会自动重建。 |
+| `settings.json` | 运行时设置（主题、显示停用项、包含商店应用、着色器迁移目标），可删，会自动重建。 |
 | `discover.ps1` | 只读扫描本机，生成 `rules.suggested.json`（全部 `enabled:false`，`category: discovered`）。 |
 | `test-engine.ps1` | 只读冒烟测试：规则/档案/着色器加载、软件扫描、样本测量、保护路径回归。 |
 | `check-project.ps1` | 只读自检：`.ps1` 语法 + **纯 ASCII 检查**、`dist` 与源文件哈希一致、Riot 账本 guard、exe 是否比源码新、引擎与数据加载。 |

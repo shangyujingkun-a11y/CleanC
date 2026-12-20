@@ -119,7 +119,7 @@ $flagTest = Join-Path $here 'selftest.flag'
 if (Test-Path -LiteralPath $flagTest) { $SelfTest = [switch]$true }
 Log-Start ('selftest flag found: ' + $SelfTest)
 
-$script:Settings = @{ showDisabled = $false; theme = 'auto'; includeStore = $false; shaderTarget = ''; appMigrateRoot = '' }
+$script:Settings = @{ showDisabled = $false; theme = 'auto'; includeStore = $false; shaderTarget = '' }
 function Get-Settings {
     $s = Load-Utf8Json -File $setPath
     if ($s) {
@@ -127,7 +127,6 @@ function Get-Settings {
         if ($s.PSObject.Properties['theme'] -and $s.theme) { $script:Settings.theme = [string]$s.theme }
         if ($s.PSObject.Properties['includeStore'] -and $s.includeStore -eq $true) { $script:Settings.includeStore = $true }
         if ($s.PSObject.Properties['shaderTarget'] -and $s.shaderTarget) { $script:Settings.shaderTarget = [string]$s.shaderTarget }
-        if ($s.PSObject.Properties['appMigrateRoot'] -and $s.appMigrateRoot) { $script:Settings.appMigrateRoot = [string]$s.appMigrateRoot }
     }
 }
 Get-Settings
@@ -137,7 +136,6 @@ function Save-Settings {
         theme = [string]$script:Settings.theme
         includeStore = [bool]$script:Settings.includeStore
         shaderTarget = [string]$script:Settings.shaderTarget
-        appMigrateRoot = [string]$script:Settings.appMigrateRoot
     }
     try { ($o | ConvertTo-Json) | Set-Content -LiteralPath $setPath -Encoding UTF8 } catch { }
 }

@@ -172,13 +172,6 @@ $btnAppMigrate.Size = New-Object System.Drawing.Size(140, 28)
 $btnAppMigrate.Enabled = $false
 $detailApps.Controls.Add($btnAppMigrate)
 
-$lblMigTarget = New-Object System.Windows.Forms.Label
-$lblMigTarget.Tag = 'muted'
-$lblMigTarget.Text = ''
-$lblMigTarget.Location = New-Object System.Drawing.Point(160, 434)
-$lblMigTarget.Size = New-Object System.Drawing.Size(248, 20)
-$detailApps.Controls.Add($lblMigTarget)
-
 $txtAppNote = New-Object System.Windows.Forms.TextBox
 $txtAppNote.Multiline = $true
 $txtAppNote.ReadOnly = $true
@@ -197,11 +190,6 @@ function Get-AppSteamGameFlag {
     if ($hay.Contains('steamapps\downloading')) { return $true }
     if ($hay.Contains('steamapps\workshop')) { return $true }
     return $false
-}
-
-function Update-AppMigTargetLabel {
-    $root = [string]$script:Settings.appMigrateRoot
-    if ($root) { $lblMigTarget.Text = ((T 'apps.migRoot') + ' ' + $root) } else { $lblMigTarget.Text = T 'apps.migRootUnset' }
 }
 
 function Rebuild-AppsList {
@@ -302,7 +290,6 @@ function Update-AppDetail {
         $btnAppScan.Enabled = $false
         $btnAppClean.Enabled = $false
         $btnAppMigrate.Enabled = $false
-        Update-AppMigTargetLabel
         return
     }
     $lblAppName.Text = [string]$App.Name
@@ -360,7 +347,6 @@ function Update-AppDetail {
     $btnAppClean.Enabled = (@($st.Rules).Count -gt 0)
     $btnAppMigrate.Enabled = (@($st.Migrate).Count -gt 0)
     $txtAppNote.Text = ($notes -join "`r`n")
-    Update-AppMigTargetLabel
 }
 
 function Start-AppScan {
@@ -444,18 +430,16 @@ function Start-AppClean {
 }
 
 function Select-AppMigrateRoot {
+    param([string]$StartAt = '')
     $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
     $dlg.Description = T 'apps.pickDesc'
     $dlg.ShowNewFolderButton = $true
-    if ($script:Settings.appMigrateRoot -and (Test-Path -LiteralPath $script:Settings.appMigrateRoot)) { $dlg.SelectedPath = $script:Settings.appMigrateRoot }
-    if ($dlg.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) { return $false }
+    if ($StartAt -and (Test-Path -LiteralPath $StartAt)) { $dlg.SelectedPath = $StartAt }
+    if ($dlg.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) { return '' }
     $p = [string]$dlg.SelectedPath
-    if (-not $p) { return $false }
-    if ($p.Length -le 3) { Show-Msg (T 'shader.targetRootRefused') 'warn'; return $false }
-    $script:Settings.appMigrateRoot = $p
-    Save-Settings
-    Update-AppMigTargetLabel
-    return $true
+    if (-not $p) { return '' }
+    if ($p.Length -le 3) { Show-Msg (T 'shader.targetRootRefused') 'warn'; return '' }
+    return $p
 }
 
 function Start-AppMigrate {
@@ -467,10 +451,8 @@ function Start-AppMigrate {
         if ($script:AppMigChecked[[string]$m.Path] -eq $true) { $sel.Add($m) }
     }
     if ($sel.Count -eq 0) { Show-Msg (T 'apps.migNoneSelected') 'info'; return }
-    if (-not $script:Settings.appMigrateRoot) {
-        if (-not (Select-AppMigrateRoot)) { return }
-    }
-    $root = [string]$script:Settings.appMigrateRoot
+    $root = [string](Select-AppMigrateRoot)
+    if (-not $root) { return }
     $msg = (T 'apps.confirmMigrate') -f [string]$App.Name, $sel.Count, $root
     if (-not (Show-Ask $msg 'warn')) { return }
     $i = 0; $moved = 0; $failed = 0
@@ -552,10 +534,8 @@ $btnAppMigrate.Add_Click({ Start-AppMigrate })
 
 function OnShowPage_apps {
     $chkAppStore.Checked = ($script:Settings.includeStore -eq $true)
-    Update-AppMigTargetLabel
     if ($script:AppsList.Count -eq 0) { Load-AppsList }
     Update-HeaderInfo
 }
 
 $chkAppStore.Checked = ($script:Settings.includeStore -eq $true)
-Update-AppMigTargetLabel

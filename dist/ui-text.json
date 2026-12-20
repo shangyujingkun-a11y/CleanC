@@ -146,8 +146,6 @@
     "capClean": "可清理项目",
     "capMigrate": "数据目录迁移（复制后建立目录联接 junction）",
     "btnMigrate": "迁移选中目录…",
-    "migRoot": "当前目标：",
-    "migRootUnset": "尚未设置迁移目标根目录",
     "pickDesc": "选择软件数据目录的迁移目标根文件夹（会在其中建立子文件夹）",
     "stUnchecked": "未扫描",
     "stReady": "可清理",
