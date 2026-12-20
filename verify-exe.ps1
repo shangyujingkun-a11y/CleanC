@@ -1,5 +1,5 @@
 # verify-exe.ps1 -- prove dist\CleanC.exe actually runs, without opening a window.
-# It drops a marker file (selftest.flag) next to the exe; app.ps1 sees it at startup,
+# It drops a marker file (selftest.flag) next to the exe; CleanC.exe sees it at startup,
 # runs its self test, writes selftest-result.txt and exits.
 $ErrorActionPreference = 'SilentlyContinue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Definition
@@ -15,6 +15,7 @@ if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result -Force }
 Write-Host ('launching: ' + $exe)
 $p = Start-Process -FilePath $exe -PassThru
 $ok = $p.WaitForExit(60000)
+if (Test-Path -LiteralPath $flag) { Remove-Item -LiteralPath $flag -Force -ErrorAction SilentlyContinue }
 if (-not $ok) {
     Write-Host 'did NOT exit within 60s - killing it (marker file ignored, GUI opened)' -ForegroundColor Yellow
     $p.Kill()

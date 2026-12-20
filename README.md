@@ -1,6 +1,6 @@
 # CleanC — 通用 Windows 清理工具
 
-便携式清理工具，Windows PowerShell 5.1 即可运行（无需安装）。左侧导航 + 右侧内容，共五个页面：
+便携式清理工具，单个原生 exe（C# WinForms，.NET Framework 4.x，系统自带无需安装）。左侧导航 + 右侧内容，共五个页面：
 
 | 页面 | 作用 |
 | --- | --- |
@@ -26,13 +26,11 @@
 
 ## 快速开始
 
-双击 `dist\CleanC.exe`（会请求管理员权限），或用脚本运行：
+双击 `dist\CleanC.exe`（会请求管理员权限），或双击项目根目录的 `CleanC-GUI.cmd`（内部就是启动 dist 里的 exe）。
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File app.ps1
-```
+启动耗时（本机实测，到窗口可见为止）：**约 1.1 秒**。同功能的旧 PowerShell 版（ps2exe 打包）是 3.5 秒——其中约 1.7 秒是 PowerShell 5.1 宿主装载，换成原生 C# 后这段消失。剩下的是系统本身的下限：GDI+/字体初始化约 0.26 s、WinForms 窗体创建约 0.2 s、控件显示与首帧约 0.2 s、读取并解析 JSON 约 0.06 s。exe 自检（`selftest.flag`）内部耗时约 134 ms（旧版约 1170 ms）。
 
-命令行（与 GUI 共用同一引擎）：
+命令行（PowerShell 实现，与 GUI 读取同一套规则 / 档案 / 着色器 JSON）：
 
 ```powershell
 # 空跑：只统计默认（安全）项，不删除
@@ -59,9 +57,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
 
 | 文件 | 说明 |
 | --- | --- |
-| `app.ps1` | GUI 入口（左侧导航、顶栏、状态栏、主题引擎）。运行时加载 `page-*.ps1`。编译进 exe。 |
-| `page-clean.ps1` / `page-shader.ps1` / `page-apps.ps1` / `page-drives.ps1` / `page-settings.ps1` | 五个页面，每个文件创建自己的 Panel。**运行时要和 exe 放在同一目录**。 |
-| `CleanCEngine.ps1` | 全部逻辑的共享库（点源使用）：规则加载/校验、测量、清理、回收站/DISM/事件日志/还原点、目录迁移、着色器项、软件档案、软件识别、其他盘展开。 |
+| `src\*.cs` | **GUI 源码**（C# 5 / WinForms，用系统自带的 .NET Framework `csc.exe` 编译）：`Program.cs` 入口与自检、`App.cs` 主窗体（顶栏 / 侧边导航 / 状态栏 / 主题引擎 / 设置）、`PageClean.cs` `PageShader.cs` `PageApps.cs` `PageDrives.cs` `PageSettings.cs` 五个页面、`Engine1.cs` + `Engine2.cs` 清理引擎（规则加载 / 安全校验 / 测量 / 清理 / 迁移 / 着色器 / 档案 / 已装软件 / 驱动器）、`Model.cs` 数据类、`Json.cs` JSON 解析与写入、`Native.cs` Win32 互操作。编译进 `dist\CleanC.exe`。 |
+| `CleanCEngine.ps1` | 命令行 `CleanC.ps1` 使用的共享库（点源使用）：规则加载/校验、测量、清理、回收站/DISM/事件日志/还原点、目录迁移、着色器项、软件档案、软件识别、其他盘展开。GUI 用 `src\` 里的 C# 移植版，不再加载本文件。 |
 | `rules.default.json` | 通用规则表（schema 2）：127 条，9 类别。 |
 | `rules.local.json` | 本机专属规则（同格式，同 id 覆盖默认规则）。 |
 | `profiles.json` | 软件档案（schema 1）：36 个软件（Chrome/Edge/Firefox/Steam/Epic/Battle.net/Ubisoft/EA 等）。 |
@@ -70,12 +67,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
 | `settings.json` | 运行时设置（主题、显示停用项、包含商店应用、着色器迁移目标），可删，会自动重建。 |
 | `discover.ps1` | 只读扫描本机，生成 `rules.suggested.json`（全部 `enabled:false`，`category: discovered`）。 |
 | `test-engine.ps1` | 只读冒烟测试：规则/档案/着色器加载、软件扫描、样本测量、保护路径回归。 |
-| `check-project.ps1` | 只读自检：`.ps1` 语法 + **纯 ASCII 检查**、`dist` 与源文件哈希一致、Riot 账本 guard、exe 是否比源码新、引擎与数据加载。 |
-| `build-exe.ps1` | 用 PS2EXE 把 `app.ps1` 打包成 `dist\CleanC.exe`，并把引擎/页面/JSON 拷到 `dist\`。 |
+| `check-project.ps1` | 只读自检：`.ps1` 语法 + **纯 ASCII 检查**（`*.ps1` 与 `src\*.cs`）、`dist` 与源文件哈希一致、Riot 账本 guard、exe 是否比 `src\*.cs` 新、引擎与数据加载。 |
+| `build-exe.ps1` | 用 .NET Framework 自带的 `csc.exe` 把 `src\*.cs` 编译成 `dist\CleanC.exe`（嵌入图标、`requireAdministrator` manifest、文件版本），并把 JSON / 脚本 / 图标拷到 `dist\`。 |
 | `update.ps1` | 一键：build → check →（`-Zip`）打发布包 →（`-Push`）提交推送。 |
 | `verify-exe.ps1` | 启动 `dist\CleanC.exe -SelfTest` 并等待 `selftest-result.txt`。 |
 | `make-zip.ps1` | 生成干净的 `CleanC-<version>-dist.zip`（去掉日志/设置/报告）。 |
 | `CleanC.ico` | 软件图标（蓝底白色圆角 C + 金色清洁星芒；多尺寸 16–256）。`build-exe.ps1` 自动把它嵌进 exe，并拷一份到 `dist\` 供窗口/任务栏图标使用。生成脚本和配色说明在 `icon-src\`。 |
+| `logo64.png` | 顶栏 logo（64px PNG，从 `CleanC.ico` 导出）。直接加载 PNG 比每次解析多尺寸 ico 快约 90 ms。 |
 | `icon-src\` | 图标源文件（`gen_icon.py` / `build_ico.py`）+ 2048px 预览。 |
 | `screenshots\` | README 里用的五张界面截图（深色主题，1748×1129）。打包时会一起拷进 `dist\`。 |
 | `version.txt` | 版本号（打包、exe 文件版本与窗口标题用）。 |
@@ -179,8 +177,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File discover.ps1 -MinMB 20
 
 ## 注意事项
 
-1. **`.ps1` 里不要写中文**。Windows PowerShell 5.1 会把无 BOM 的 `.ps1` 按 GBK 读，中文会变乱码；文字全部放 JSON（读取时显式 UTF-8）。`check-project.ps1` 会检查非 ASCII 字节。
+1. **`.ps1` 和 `src\*.cs` 里不要写中文**。Windows PowerShell 5.1 会把无 BOM 的 `.ps1` 按 GBK 读，中文会变乱码；C# 源文件也保持纯 ASCII，文字全部放 JSON（读取时显式 UTF-8）。`check-project.ps1` 会检查非 ASCII 字节。
 2. **junction 一律别强行删**。只有规则显式带 `"allowJunction": true` 才会跨 junction 操作。
 3. 正在运行的软件会占住文件：日志里标 `[!] N locked`，属正常现象。
 4. **`C:\Windows\Installer`、`WinSxS`、`WindowsApps`、驱动仓库永远不要手工删**，本工具也不碰；引擎另有保护清单（`System32`/`SysWOW64`、`$Recycle.Bin`、`Windows.old`、用户主目录关键文件夹、`%LOCALAPPDATA%\DLSS Swapper`、Riot 安装账本等），`check-project.ps1` 有 Riot 账本回归检查。
-5. `dist\` 必须整份复制：`CleanC.exe` 运行时要从同目录读取 `CleanCEngine.ps1`、`page-*.ps1` 和各个 JSON；少了任何一个页面都起不来。
+5. `dist\` 必须整份复制：`CleanC.exe` 运行时要从同目录读取各个 JSON、`logo64.png`（顶栏 logo）和 `CleanC.ico`；命令行 `CleanC.ps1` 还需要 `CleanCEngine.ps1`。少了数据文件 exe 起不来。

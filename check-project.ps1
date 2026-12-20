@@ -44,9 +44,23 @@ if (-not $runtimeOnly) {
         }
     }
 
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $portable 'src') -File -Filter '*.cs' -ErrorAction SilentlyContinue)) {
+        $badChars = 0
+        try {
+            $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+            foreach ($b in $bytes) { if ($b -gt 127) { $badChars++ } }
+        } catch { }
+        if ($badChars -gt 0) {
+            Write-Host ('  NON-ASCII BYTES  src\' + $f.Name + '  (' + $badChars + ' bytes) - move the text to a JSON file') -ForegroundColor Red
+            $fail++
+        } else {
+            Write-Host ('  ok  src\' + $f.Name)
+        }
+    }
+
     Write-Host ''
     Write-Host '===== 2. dist in sync with sources =====' -ForegroundColor Cyan
-    $shared = @('CleanCEngine.ps1', 'page-clean.ps1', 'page-shader.ps1', 'page-apps.ps1', 'page-drives.ps1', 'page-settings.ps1', 'rules.default.json', 'rules.local.json', 'profiles.json', 'shaders.json', 'ui-text.json', 'discover.ps1', 'test-engine.ps1', 'check-project.ps1', 'README.md', 'CleanC.ico')
+    $shared = @('CleanCEngine.ps1', 'CleanC.ps1', 'rules.default.json', 'rules.local.json', 'profiles.json', 'shaders.json', 'ui-text.json', 'discover.ps1', 'test-engine.ps1', 'check-project.ps1', 'README.md', 'CleanC.ico', 'logo64.png')
     foreach ($n in $shared) {
         $a = Join-Path $portable $n
         $b = Join-Path $dist $n
@@ -74,7 +88,7 @@ if (-not $runtimeOnly) {
 Write-Host ''
 Write-Host '===== 3. Riot ledger must never be an active delete target =====' -ForegroundColor Cyan
 $bad = 0
-foreach ($f in @(Get-ChildItem -LiteralPath $portable -Recurse -File -Include '*.ps1', '*.cmd', '*.json' -ErrorAction SilentlyContinue)) {
+foreach ($f in @(Get-ChildItem -LiteralPath $portable -Recurse -File -Include '*.ps1', '*.cmd', '*.json', '*.cs' -ErrorAction SilentlyContinue)) {
     if ($f.FullName -match '\\backups\\') { continue }
     if (-not $runtimeOnly -and $f.FullName -match '\\dist\\') { continue }
     $isJson = ($f.Extension -eq '.json')
@@ -110,12 +124,12 @@ if (Test-Path -LiteralPath $exe) {
     $e = Get-Item -LiteralPath $exe
     Write-Host ('  exe      : {0:N0} KB   built {1}' -f ($e.Length / 1KB), $e.LastWriteTime)
     if (-not $runtimeOnly) {
-        $newest = Get-Item -LiteralPath (Join-Path $portable 'app.ps1')
-        foreach ($pg in @(Get-ChildItem -LiteralPath $portable -File -Filter 'page-*.ps1')) {
-            if ($pg.LastWriteTime -gt $newest.LastWriteTime) { $newest = $pg }
+        $newest = Get-Item -LiteralPath (Join-Path $portable 'version.txt')
+        foreach ($cs in @(Get-ChildItem -LiteralPath (Join-Path $portable 'src') -File -Filter '*.cs' -ErrorAction SilentlyContinue)) {
+            if ($cs.LastWriteTime -gt $newest.LastWriteTime) { $newest = $cs }
         }
         Write-Host ('  sources  : newest is {0}  ({1})' -f $newest.Name, $newest.LastWriteTime)
-        if ($e.LastWriteTime -lt $newest.LastWriteTime) { Write-Host '  exe is OLDER than app.ps1/page-*.ps1 -> run update.ps1' -ForegroundColor Yellow; $fail++ }
+        if ($e.LastWriteTime -lt $newest.LastWriteTime) { Write-Host '  exe is OLDER than src\*.cs / version.txt -> run update.ps1' -ForegroundColor Yellow; $fail++ }
         else { Write-Host '  exe is current' -ForegroundColor Green }
     }
 } else {

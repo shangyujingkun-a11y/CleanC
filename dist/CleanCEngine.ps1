@@ -1,5 +1,5 @@
 # CleanCEngine.ps1 -- shared library. DOT-SOURCE this file, do not run it directly.
-# Provides all cleanup primitives; the CLI (CleanC.ps1) and the GUI (app.ps1) are thin front-ends.
+# Provides all cleanup primitives; the CLI (CleanC.ps1) is a thin front-end (the GUI is the native C# CleanC.exe).
 # ASCII only: Windows PowerShell 5.1 reads BOM-less .ps1 as ANSI, so non-ASCII literals here
 # would turn into mojibake. All display text lives in JSON (UTF-8) instead.
 
@@ -78,9 +78,7 @@ function Get-CleanFilesFast {
 
 function Get-CleanFreeBytes {
     param([string]$Drive = 'C:')
-    $d = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='{0}'" -f $Drive)
-    if (-not $d) { return 0 }
-    return [double]$d.FreeSpace
+    try { return [double]([System.IO.DriveInfo]::new($Drive)).AvailableFreeSpace } catch { return 0 }
 }
 
 # $null = safe; otherwise a short reason string
@@ -115,36 +113,48 @@ function Test-CleanTargetSafe {
     return $null
 }
 
+function Set-CleanNote {
+    param($Obj, [string]$Name, $Value)
+    $pp = $Obj.PSObject.Properties[$Name]
+    if ($pp) { $pp.Value = $Value }
+    else { $Obj.PSObject.Properties.Add([System.Management.Automation.PSNoteProperty]::new($Name, $Value)) }
+}
+
 function Add-CleanRuleDefaults {
     param([object]$Rule)
-    if (-not $Rule.PSObject.Properties['category']) { $Rule | Add-Member -NotePropertyName category -NotePropertyValue 'system' -Force }
-    if (-not $Rule.PSObject.Properties['risk']) { $Rule | Add-Member -NotePropertyName risk -NotePropertyValue 'safe' -Force }
-    if (-not $Rule.PSObject.Properties['enabled']) { $Rule | Add-Member -NotePropertyName enabled -NotePropertyValue $true -Force }
+    if (-not $Rule.PSObject.Properties['category']) { Set-CleanNote $Rule 'category' 'system' }
+    if (-not $Rule.PSObject.Properties['risk']) { Set-CleanNote $Rule 'risk' 'safe' }
+    if (-not $Rule.PSObject.Properties['enabled']) { Set-CleanNote $Rule 'enabled' $true }
     if (-not $Rule.PSObject.Properties['defaultCheck']) {
         $dc = ([string]$Rule.risk -eq 'safe')
-        $Rule | Add-Member -NotePropertyName defaultCheck -NotePropertyValue $dc -Force
+        Set-CleanNote $Rule 'defaultCheck' $dc
     }
-    if (-not $Rule.PSObject.Properties['allowJunction']) { $Rule | Add-Member -NotePropertyName allowJunction -NotePropertyValue $false -Force }
-    if (-not $Rule.PSObject.Properties['allowOtherDrives']) { $Rule | Add-Member -NotePropertyName allowOtherDrives -NotePropertyValue $false -Force }
-    if (-not $Rule.PSObject.Properties['desc'] -or -not $Rule.desc) { $Rule | Add-Member -NotePropertyName desc -NotePropertyValue ([string]$Rule.id) -Force }
-    if (-not $Rule.PSObject.Properties['detail']) { $Rule | Add-Member -NotePropertyName detail -NotePropertyValue '' -Force }
+    if (-not $Rule.PSObject.Properties['allowJunction']) { Set-CleanNote $Rule 'allowJunction' $false }
+    if (-not $Rule.PSObject.Properties['allowOtherDrives']) { Set-CleanNote $Rule 'allowOtherDrives' $false }
+    if (-not $Rule.PSObject.Properties['desc'] -or -not $Rule.desc) { Set-CleanNote $Rule 'desc' ([string]$Rule.id) }
+    if (-not $Rule.PSObject.Properties['detail']) { Set-CleanNote $Rule 'detail' '' }
     return $Rule
 }
 
 function Get-CleanRules {
-    param([string]$DefaultFile, [string]$LocalFile)
+    param([string]$DefaultFile, [string]$LocalFile, [object]$DefaultObject = $null)
     $rules = New-Object System.Collections.Generic.List[object]
     $index = @{}
     foreach ($f in @($DefaultFile, $LocalFile)) {
         if (-not $f) { continue }
-        if (-not (Test-Path -LiteralPath $f)) { continue }
-        $raw = Get-Content -LiteralPath $f -Raw -Encoding UTF8
-        if (-not $raw) { continue }
+        $isLocal = ($f -eq $LocalFile)
         $obj = $null
-        try { $obj = $raw | ConvertFrom-Json } catch { continue }
+        if ((-not $isLocal) -and $null -ne $DefaultObject) {
+            $obj = $DefaultObject
+        } else {
+            if (-not (Test-Path -LiteralPath $f)) { continue }
+            $raw = ''
+            try { $raw = [System.IO.File]::ReadAllText($f) } catch { continue }
+            if (-not $raw) { continue }
+            try { $obj = $raw | ConvertFrom-Json } catch { continue }
+        }
         $list = @()
         if ($obj -and $obj.PSObject.Properties['rules']) { $list = @($obj.rules) } elseif ($obj) { $list = @($obj) }
-        $isLocal = ($f -eq $LocalFile)
         foreach ($r in $list) {
             if (-not $r.id) { continue }
             $r = Add-CleanRuleDefaults -Rule $r
@@ -159,14 +169,15 @@ function Get-CleanRules {
 function Get-CleanCatalog {
     param([string]$DefaultFile, [string]$LocalFile)
     $cats = @()
+    $defaultObj = $null
     if ($DefaultFile -and (Test-Path -LiteralPath $DefaultFile)) {
         try {
-            $raw = Get-Content -LiteralPath $DefaultFile -Raw -Encoding UTF8
-            $obj = $raw | ConvertFrom-Json
-            if ($obj -and $obj.PSObject.Properties['categories']) { $cats = @($obj.categories) }
+            $raw = [System.IO.File]::ReadAllText($DefaultFile)
+            $defaultObj = $raw | ConvertFrom-Json
+            if ($defaultObj -and $defaultObj.PSObject.Properties['categories']) { $cats = @($defaultObj.categories) }
         } catch { }
     }
-    $rules = @(Get-CleanRules -DefaultFile $DefaultFile -LocalFile $LocalFile)
+    $rules = @(Get-CleanRules -DefaultFile $DefaultFile -LocalFile $LocalFile -DefaultObject $defaultObj)
     return @{ Categories = $cats; Rules = $rules }
 }
 
@@ -852,7 +863,8 @@ function Get-CleanShaderItems {
     param([string]$File)
     $out = New-Object System.Collections.Generic.List[object]
     if (-not $File -or -not (Test-Path -LiteralPath $File)) { return $out }
-    $raw = Get-Content -LiteralPath $File -Raw -Encoding UTF8
+    $raw = ''
+    try { $raw = [System.IO.File]::ReadAllText($File) } catch { return $out }
     if (-not $raw) { return $out }
     $obj = $null
     try { $obj = $raw | ConvertFrom-Json } catch { return $out }
@@ -927,7 +939,8 @@ function Get-CleanProfiles {
     param([string]$File)
     $out = New-Object System.Collections.Generic.List[object]
     if (-not $File -or -not (Test-Path -LiteralPath $File)) { return $out }
-    $raw = Get-Content -LiteralPath $File -Raw -Encoding UTF8
+    $raw = ''
+    try { $raw = [System.IO.File]::ReadAllText($File) } catch { return $out }
     if (-not $raw) { return $out }
     $obj = $null
     try { $obj = $raw | ConvertFrom-Json } catch { return $out }
@@ -935,9 +948,9 @@ function Get-CleanProfiles {
     if ($obj -and $obj.PSObject.Properties['profiles']) { $list = @($obj.profiles) } elseif ($obj) { $list = @($obj) }
     foreach ($p in $list) {
         if (-not $p.id) { continue }
-        if (-not $p.PSObject.Properties['name']) { $p | Add-Member -NotePropertyName name -NotePropertyValue ([string]$p.id) -Force }
+        if (-not $p.PSObject.Properties['name']) { Set-CleanNote $p 'name' ([string]$p.id) }
         foreach ($pr in @('match', 'exe', 'notMatch', 'detectPaths', 'chromiumRoots', 'extraClean', 'clean', 'migrate')) {
-            if (-not $p.PSObject.Properties[$pr]) { $p | Add-Member -NotePropertyName $pr -NotePropertyValue @() -Force }
+            if (-not $p.PSObject.Properties[$pr]) { Set-CleanNote $p $pr @() }
         }
         $out.Add($p)
     }

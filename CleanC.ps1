@@ -1,6 +1,6 @@
 <#
-  CleanC.ps1 -- command line front-end. ALL logic lives in CleanCEngine.ps1 (same engine the GUI uses).
-  GUI: app.ps1   |   Rules: rules.default.json (+ rules.local.json)   |   Profiles: profiles.json
+  CleanC.ps1 -- command line front-end. ALL logic lives in CleanCEngine.ps1 (same rule files the GUI uses).
+  GUI: CleanC.exe (native C# build, sources in src\)   |   Rules: rules.default.json (+ rules.local.json)   |   Profiles: profiles.json
 
     powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1                    # dry run, default (safe) items
     powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -Apply             # apply default items

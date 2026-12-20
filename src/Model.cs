@@ -1,0 +1,185 @@
+// CleanC Model.cs -- plain data types shared by engine and UI.
+using System.Collections.Generic;
+
+namespace CleanC
+{
+    public class Rule
+    {
+        public string Id = "";
+        public string Category = "system";
+        public string Type = "";
+        public string Path = "";
+        public string Filter = "";
+        public string Desc = "";
+        public string Detail = "";
+        public string Risk = "safe";
+        public string Pattern = "";
+        public List<string> Paths = null;   // null when the json has no "paths"
+        public bool Recurse = false;
+        public bool AllowJunction = false;
+        public bool AllowOtherDrives = false;
+        public bool Enabled = true;
+        public bool DefaultCheck = true;
+        public bool ResetBase = false;
+        public bool HasKeep = false;
+        public int Keep = 1;
+        public Dictionary<string, object> Raw = null;
+    }
+
+    public class Catalog
+    {
+        public List<Rule> Rules = new List<Rule>();
+        public List<Dictionary<string, object>> Categories = new List<Dictionary<string, object>>();
+    }
+
+    public class ShaderItem
+    {
+        public string Id = "";
+        public string Name = "";
+        public string Desc = "";
+        public string Detail = "";
+        public string Type = "clear";
+        public string Path = "";
+        public string Filter = "";
+        public string Group = "game";
+        public List<string> Paths = null;
+        public bool Recurse = false;
+        public bool AllowJunction = false;
+        public bool AllowOtherDrives = false;
+        public bool Migratable = false;
+        public bool Enabled = true;
+    }
+
+    public class MigrateItem
+    {
+        public string Id = "";
+        public string Desc = "";
+        public string Path = "";
+        public string Name = "";
+    }
+
+    public class AppMigrateEntry
+    {
+        public string Id = "";
+        public string Desc = "";
+        public string Path = "";
+        public string Name = "";
+        public bool Exists = false;
+        public bool IsLink = false;
+        public string Target = "";
+        public double MB = -1.0;
+    }
+
+    public class Profile
+    {
+        public string Id = "";
+        public string Name = "";
+        public List<string> Match = new List<string>();
+        public List<string> Exe = new List<string>();
+        public List<string> NotMatch = new List<string>();
+        public List<string> DetectPaths = new List<string>();
+        public List<string> ChromiumRoots = new List<string>();
+        public List<string> ChromiumSkip = new List<string>();
+        public List<Dictionary<string, object>> ExtraClean = new List<Dictionary<string, object>>();
+        public Dictionary<string, object> Raw = null;
+    }
+
+    public class TargetInfo
+    {
+        public string Path = "";
+        public bool Ok = false;
+        public string Reason = "";
+    }
+
+    public class MeasureResult
+    {
+        public double MB = 0;
+        public bool Known = false;
+    }
+
+    public class CleanResult
+    {
+        public double Freed = 0;
+        public int Locked = 0;
+    }
+
+    public class RuleResult
+    {
+        public string Label = "";
+        public double FreedMB = 0;
+        public int Locked = 0;
+        public int Skipped = 0;
+        public string Note = "";
+    }
+
+    public class MoveResult
+    {
+        public string Label = "";
+        public string Source = "";
+        public string Target = "";
+        public string Status = "skipped";
+        public string Message = "";
+        public double MB = 0;
+    }
+
+    public class LinkState
+    {
+        public bool Exists = false;
+        public bool IsLink = false;
+        public string Target = "";
+        public double MB = 0;
+    }
+
+    public class SoftwareApp
+    {
+        public string Id = "";
+        public string Name = "";
+        public string Version = "";
+        public string Publisher = "";
+        public string InstallLocation = "";
+        public string IconPath = "";
+        public string UninstallString = "";
+        public string QuietUninstallString = "";
+        public string InstallDate = "";
+        public double SizeMB = 0;
+        public string Source = "registry";
+        public Profile Profile = null;
+    }
+
+    public class GenericInfo
+    {
+        public List<string> Dirs = new List<string>();
+        public List<Rule> CleanRules = new List<Rule>();
+        public List<MigrateItem> MigrateDirs = new List<MigrateItem>();
+    }
+
+    public class AppState
+    {
+        public List<Rule> Rules = new List<Rule>();
+        public List<MigrateItem> Migrate = new List<MigrateItem>();
+        public bool Generic = false;
+        public List<string> Dirs = new List<string>();
+    }
+
+    public class DriveEntry
+    {
+        public string Drive = "";
+        public string Label = "";
+        public double TotalGB = 0;
+        public double FreeGB = 0;
+    }
+
+    public class UnusedDriver
+    {
+        public string Pub = "";
+        public string Orig = "";
+        public double MB = 0;
+    }
+
+    public class DriverStoreInfo
+    {
+        public List<UnusedDriver> Unused = new List<UnusedDriver>();
+        public double MB = 0;
+        public bool Known = false;
+    }
+}

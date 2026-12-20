@@ -28,9 +28,9 @@ $tmp = Join-Path $env:TEMP ('CleanC-zip-' + [guid]::NewGuid().ToString('N').Subs
 $null = New-Item -ItemType Directory -Path $tmp -Force
 Copy-Item -Path (Join-Path $dist '*') -Destination $tmp -Recurse -Force
 
-$junk = @('clean-log.txt', 'selftest-result.txt', 'selftest.flag', 'settings.json', 'paths-preview.txt')
+$junk = @('clean-log.txt', 'selftest-result.txt', 'selftest.flag', 'settings.json', 'paths-preview.txt', 'CleanC.pdb')
 foreach ($j in $junk) { Remove-Item -LiteralPath (Join-Path $tmp $j) -Force -ErrorAction SilentlyContinue }
-foreach ($d in @('reports', 'backups')) { Remove-Item -LiteralPath (Join-Path $tmp $d) -Recurse -Force -ErrorAction SilentlyContinue }
+foreach ($d in @('reports', 'backups', '_gen', '_shots')) { Remove-Item -LiteralPath (Join-Path $tmp $d) -Recurse -Force -ErrorAction SilentlyContinue }
 
 if (Test-Path -LiteralPath $outZip) { Remove-Item -LiteralPath $outZip -Force }
 Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $outZip -Force

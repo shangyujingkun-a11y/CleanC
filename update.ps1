@@ -5,7 +5,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File update.ps1 -Zip -Push -Message "fix: ..."
 #
 # Steps:
-#   1. build-exe.ps1   compile app.ps1 -> dist\CleanC.exe and copy rules/engine/scripts into dist\
+#   1. build-exe.ps1   compile src\*.cs -> dist\CleanC.exe and copy rules/engine/scripts into dist\
 #   2. check-project.ps1  syntax, dist-vs-source hashes, Riot-ledger guard, exe freshness
 #   3. (-Zip)  make-zip.ps1   refresh ..\CleanC-<version>-dist.zip for a GitHub release
 #   4. (-Push) commit + push to GitHub
