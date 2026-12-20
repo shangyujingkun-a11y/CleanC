@@ -6,7 +6,7 @@
 | --- | --- |
 | **垃圾清理** | 通用规则目录：127 条规则、9 个类别；按「安全 / 注意 / 谨慎」标注风险，默认只勾选安全项；支持搜索、按类别勾选、扫描体积、清理。 |
 | **着色器缓存** | 独立板块：驱动着色器缓存（NVIDIA / AMD / Intel / D3DSCache）与游戏缓存。支持**清理**与**迁移**（复制 → 校验 → 改名 → 建 junction → 走一遍验证 → 删副本，任一步失败回滚）。 |
-| **软件与数据** | 识别本机已安装软件（卸载注册表 + 可选商店应用），匹配 `profiles.json` 中的软件档案；每个软件可清理自身缓存，也可把它的数据目录迁移到其他盘（junction）。没有档案的软件走通用推断（按名称匹配 AppData/Documents 目录）。 |
+| **软件与数据** | 识别本机已安装软件（卸载注册表 + 可选商店应用），匹配 `profiles.json` 中的软件档案；每个软件可清理自身缓存，也可把它的数据目录迁移到其他盘（junction）。与垃圾清理页重复的通用缓存已在档案中用 `chromiumSkip` / 去除重复项处理，不会在两个页面重复清理。没有档案的软件走通用推断（按名称匹配 AppData/Documents 目录）。 |
 | **其他盘清理** | 选择非系统盘：查看顶层文件夹及大小；把 `category = otherdrive` 的通用规则模板（`@DRIVE@` 占位符）套用到所选盘。 |
 | **设置** | 主题（跟随系统 / 浅色 / 深色）、显示已停用规则、包含商店应用、以管理员重启、打开日志与报告、关于。 |
 
@@ -100,14 +100,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
   "id": "chrome",
   "name": "Google Chrome",
   "match": ["google chrome"],
-  "notMatch": [],
   "exe": ["chrome.exe"],
-  "detectPaths": ["%PROGRAMFILES%\\Google\\Chrome\\Application"],
   "chromiumRoots": ["%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*"],
-  "extraClean": [
-    { "id": "shaders", "desc": "着色器与图形缓存", "type": "clear",
-      "paths": ["%LOCALAPPDATA%\\Google\\Chrome\\User Data\\ShaderCache"] }
-  ],
+  "chromiumSkip": ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "Service Worker", "Crashpad"],
   "migrate": [
     { "id": "userdata", "desc": "用户数据（书签 / 扩展 / 登录状态）",
       "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data", "name": "Chrome-UserData" }
@@ -115,8 +110,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
 }
 ```
 
-- `match` / `notMatch` 按软件显示名、发布者、安装路径匹配；Steam 等用 `notMatch` 排除游戏目录（`steamapps\common`、`steamapps\downloading`、`steamapps\workshop`）。
-- `chromiumRoots` 命中的是 Chromium/Electron 用户数据根（可带 `*`），引擎会自动展开常见的缓存子目录作为可清理项，并把具体根目录列为可迁移候选。
+- `match` / `notMatch` 按软件显示名、发布者、安装路径匹配；Steam 等用 `notMatch` 排除游戏目录（`steamapps\\common`、`steamapps\\downloading`、`steamapps\\workshop`）。
+- `chromiumRoots` 命中的是 Chromium/Electron 用户数据根（可带 `*`），引擎会自动展开 12 个常见缓存子目录：`Cache`、`Code Cache`、`GPUCache`、`GrShaderCache`、`ShaderCache`、`DawnCache`、`DawnGraphiteCache`、`DawnWebGPUCache`、`Service Worker`、`logs`、`Crashpad`、`crash-reports`；不带通配符的根目录还会列为可迁移候选。
+- `chromiumSkip`：可选，软件页不生成规则的缓存子目录名（大小写不敏感）。用于跳过已在 `rules.default.json` 中由「垃圾清理」页负责的通用缓存，避免同一目录被两个页面重复清理（如 Chrome/Edge 跳过上例中的 10 项，只保留 `logs`、`crash-reports`；VS Code 跳过 `Cache`、`logs`；Teams 跳过 `Cache`）。
+- `extraClean`：可选，软件专属的额外清理规则（字段格式与 `rules.default.json` 相同）。只放垃圾清理页没有的目录；与垃圾清理页重复的项不要写在这里。
 - `migrate` 中 `name` 是目标盘上的目录名（建议用 ASCII，避免路径问题）。
 - 新装/新卸软件不需要改代码：软件列表每次从卸载注册表重新枚举；没有档案的软件自动走 `Get-CleanGenericAppInfo` 推断。
 
