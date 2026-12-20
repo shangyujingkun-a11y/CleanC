@@ -383,17 +383,37 @@ $header.Dock = 'Top'
 $header.Height = 60
 $form.Controls.Add($header)
 
+# app logo at the left of the header title (same C icon as the exe / taskbar)
+$script:LogoBox = New-Object System.Windows.Forms.PictureBox
+$script:LogoBox.Location = New-Object System.Drawing.Point(16, 8)
+$script:LogoBox.Size = New-Object System.Drawing.Size(44, 44)
+$script:LogoBox.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::StretchImage
+$script:LogoBox.BackColor = [System.Drawing.Color]::Transparent
+$script:LogoBox.TabStop = $false
+try {
+    $logoIco = Join-Path $here 'CleanC.ico'
+    if (Test-Path -LiteralPath $logoIco) {
+        $lic = New-Object System.Drawing.Icon($logoIco, 64, 64)
+        $script:LogoBox.Image = $lic.ToBitmap()
+    } else {
+        $lexe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $lic = [System.Drawing.Icon]::ExtractAssociatedIcon($lexe)
+        if ($lic) { $script:LogoBox.Image = $lic.ToBitmap() }
+    }
+} catch { }
+$header.Controls.Add($script:LogoBox)
+
 $script:LblTitle = New-Object System.Windows.Forms.Label
 $script:LblTitle.Text = T 'title'
 $script:LblTitle.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 14, [System.Drawing.FontStyle]::Bold)
-$script:LblTitle.Location = New-Object System.Drawing.Point(18, 10)
+$script:LblTitle.Location = New-Object System.Drawing.Point(70, 10)
 $script:LblTitle.Size = New-Object System.Drawing.Size(420, 26)
 $header.Controls.Add($script:LblTitle)
 
 $script:LblSub = New-Object System.Windows.Forms.Label
 $script:LblSub.Text = T 'subtitle'
 $script:LblSub.Tag = 'muted'
-$script:LblSub.Location = New-Object System.Drawing.Point(20, 36)
+$script:LblSub.Location = New-Object System.Drawing.Point(72, 36)
 $script:LblSub.Size = New-Object System.Drawing.Size(520, 18)
 $header.Controls.Add($script:LblSub)
 
