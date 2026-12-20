@@ -947,7 +947,7 @@ function Get-CleanProfiles {
 # Standard Chromium / Electron cache sub-folders below a profile root.
 $script:CleanChromiumCaches = @(
     'Cache', 'Code Cache', 'GPUCache', 'GrShaderCache', 'ShaderCache', 'DawnCache',
-    'DawnGraphiteCache', 'DawnWebGPUCache', 'Service Worker', 'logs', 'Logs', 'Crashpad', 'crash-reports'
+    'DawnGraphiteCache', 'DawnWebGPUCache', 'Service Worker', 'logs', 'Crashpad', 'crash-reports'
 )
 
 function Get-CleanProfileCleanRules {
@@ -972,11 +972,16 @@ function Get-CleanProfileCleanRules {
         $out.Add($r)
     }
     $i = 0
+    $skipC = @()
+    if ($Profile.PSObject.Properties['chromiumSkip']) {
+        foreach ($sk in @($Profile.chromiumSkip)) { if ($sk) { $skipC += ([string]$sk).ToLowerInvariant() } }
+    }
     foreach ($root in @($Profile.chromiumRoots)) {
         if (-not $root) { continue }
         $rr = [Environment]::ExpandEnvironmentVariables([string]$root)
         foreach ($cn in @($script:CleanChromiumCaches)) {
             $i++
+            if ($skipC -contains ([string]$cn).ToLowerInvariant()) { continue }
             $r = [pscustomobject]@{
                 id = ('app-' + [string]$Profile.id + '-cc' + $i)
                 category = 'apps'; type = 'clear'; path = (Join-Path $rr $cn)

@@ -14,19 +14,17 @@
       "chromiumRoots": [
         "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*"
       ],
-      "extraClean": [
-        {
-          "id": "shaders",
-          "desc": "着色器与图形缓存",
-          "type": "clear",
-          "paths": [
-            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\ShaderCache",
-            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\GrShaderCache",
-            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\DawnCache",
-            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\DawnGraphiteCache",
-            "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\DawnWebGPUCache"
-          ]
-        }
+      "chromiumSkip": [
+        "Cache",
+        "Code Cache",
+        "GPUCache",
+        "GrShaderCache",
+        "ShaderCache",
+        "DawnCache",
+        "DawnGraphiteCache",
+        "DawnWebGPUCache",
+        "Service Worker",
+        "Crashpad"
       ],
       "migrate": [
         {
@@ -49,19 +47,17 @@
       "chromiumRoots": [
         "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*"
       ],
-      "extraClean": [
-        {
-          "id": "shaders",
-          "desc": "着色器与图形缓存",
-          "type": "clear",
-          "paths": [
-            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\ShaderCache",
-            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\GrShaderCache",
-            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\DawnCache",
-            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\DawnGraphiteCache",
-            "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\DawnWebGPUCache"
-          ]
-        }
+      "chromiumSkip": [
+        "Cache",
+        "Code Cache",
+        "GPUCache",
+        "GrShaderCache",
+        "ShaderCache",
+        "DawnCache",
+        "DawnGraphiteCache",
+        "DawnWebGPUCache",
+        "Service Worker",
+        "Crashpad"
       ],
       "migrate": [
         {
@@ -80,14 +76,6 @@
       ],
       "exe": [
         "firefox.exe"
-      ],
-      "extraClean": [
-        {
-          "id": "cache",
-          "desc": "浏览器缓存 (cache2 / 缩略图)",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2"
-        }
       ],
       "migrate": [
         {
@@ -113,20 +101,6 @@
         "steamapps\\common",
         "steamapps\\downloading",
         "steamapps\\workshop"
-      ],
-      "extraClean": [
-        {
-          "id": "caches",
-          "desc": "Steam 网页 / 日志缓存",
-          "type": "clear",
-          "paths": [
-            "%LOCALAPPDATA%\\Steam\\htmlcache",
-            "%LOCALAPPDATA%\\Steam\\logs",
-            "%LOCALAPPDATA%\\Steam\\appcache",
-            "%ProgramFiles(x86)%\\Steam\\appcache",
-            "%ProgramFiles(x86)%\\Steam\\logs"
-          ]
-        }
       ]
     },
     {
@@ -137,20 +111,6 @@
       ],
       "exe": [
         "epicgameslauncher.exe"
-      ],
-      "extraClean": [
-        {
-          "id": "webcache",
-          "desc": "网页缓存",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache_4430"
-        },
-        {
-          "id": "logs",
-          "desc": "启动器日志",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\Logs"
-        }
       ]
     },
     {
@@ -161,23 +121,6 @@
       ],
       "exe": [
         "battle.net.exe"
-      ],
-      "extraClean": [
-        {
-          "id": "cache",
-          "desc": "缓存",
-          "type": "clear",
-          "paths": [
-            "%LOCALAPPDATA%\\Battle.net\\Cache",
-            "%LOCALAPPDATA%\\Battle.net\\BrowserCaches"
-          ]
-        },
-        {
-          "id": "logs",
-          "desc": "日志",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Battle.net\\Logs"
-        }
       ]
     },
     {
@@ -189,20 +132,6 @@
       "exe": [
         "upc.exe",
         "ubisoftconnect.exe"
-      ],
-      "extraClean": [
-        {
-          "id": "cache",
-          "desc": "缓存",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Ubisoft Game Launcher\\cache"
-        },
-        {
-          "id": "logs",
-          "desc": "日志",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Ubisoft Game Launcher\\logs"
-        }
       ]
     },
     {
@@ -214,20 +143,6 @@
       ],
       "exe": [
         "eadesktop.exe"
-      ],
-      "extraClean": [
-        {
-          "id": "logs",
-          "desc": "日志",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Electronic Arts\\EA Desktop\\Logs"
-        },
-        {
-          "id": "cache",
-          "desc": "应用缓存",
-          "type": "clear",
-          "path": "%APPDATA%\\EA\\AC\\Cache"
-        }
       ]
     },
     {
@@ -238,24 +153,6 @@
       ],
       "exe": [
         "riotclientux.exe"
-      ],
-      "extraClean": [
-        {
-          "id": "logs",
-          "desc": "日志文件 (.log)",
-          "type": "files",
-          "path": "%LOCALAPPDATA%\\Riot Games",
-          "filter": "*.log",
-          "recurse": true
-        },
-        {
-          "id": "dumps",
-          "desc": "崩溃转储 (.dmp)",
-          "type": "files",
-          "path": "%LOCALAPPDATA%\\Riot Games",
-          "filter": "*.dmp",
-          "recurse": true
-        }
       ]
     },
     {
@@ -601,13 +498,9 @@
       "chromiumRoots": [
         "%APPDATA%\\Code"
       ],
-      "extraClean": [
-        {
-          "id": "cpptools",
-          "desc": "C/C++ 扩展缓存",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Microsoft\\vscode-cpptools"
-        }
+      "chromiumSkip": [
+        "Cache",
+        "logs"
       ]
     },
     {
@@ -617,14 +510,6 @@
         "microsoft office",
         "microsoft 365",
         "office 16 click-to-run"
-      ],
-      "extraClean": [
-        {
-          "id": "filecache",
-          "desc": "Office 文档缓存",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Microsoft\\Office\\16.0\\OfficeFileCache"
-        }
       ]
     },
     {
@@ -633,14 +518,6 @@
       "match": [
         "microsoft onedrive",
         "onedrive"
-      ],
-      "extraClean": [
-        {
-          "id": "logs",
-          "desc": "日志",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Microsoft\\OneDrive\\logs"
-        }
       ]
     },
     {
@@ -651,6 +528,9 @@
       ],
       "chromiumRoots": [
         "%APPDATA%\\Microsoft\\Teams"
+      ],
+      "chromiumSkip": [
+        "Cache"
       ]
     },
     {
@@ -658,20 +538,6 @@
       "name": "Roblox",
       "match": [
         "roblox"
-      ],
-      "extraClean": [
-        {
-          "id": "logs",
-          "desc": "日志",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Roblox\\logs"
-        },
-        {
-          "id": "downloads",
-          "desc": "下载缓存",
-          "type": "clear",
-          "path": "%LOCALAPPDATA%\\Roblox\\Downloads"
-        }
       ]
     },
     {
