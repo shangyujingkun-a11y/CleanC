@@ -1,0 +1,6 @@
+# dist\ is build output: the compiled CleanC.exe plus copies of the data files,
+# CLI scripts and README that build-exe.ps1 syncs from the root. It is committed so
+# the repo can be downloaded and run as-is, but it is not source.
+# Marking it generated keeps GitHub's language bar on the real sources
+# (src\*.cs + the root .ps1 tooling) instead of double-counting every copy.
+dist/** linguist-generated=true

@@ -26,7 +26,9 @@
 
 ## 快速开始
 
-双击 `dist\CleanC.exe`（会请求管理员权限），或双击项目根目录的 `CleanC-GUI.cmd`（内部就是启动 dist 里的 exe）。
+不想 clone 仓库的话，直接到 [Releases](https://github.com/shangyujingkun-a11y/CleanC/releases/latest) 下载 `CleanC-<version>-dist.zip`，解压即用。
+
+从源码运行：双击 `dist\CleanC.exe`（会请求管理员权限），或双击项目根目录的 `CleanC-GUI.cmd`（内部就是启动 dist 里的 exe）。
 
 启动耗时（本机实测，到窗口可见为止）：**约 1.1 秒**。同功能的旧 PowerShell 版（ps2exe 打包）是 3.5 秒——其中约 1.7 秒是 PowerShell 5.1 宿主装载，换成原生 C# 后这段消失。剩下的是系统本身的下限：GDI+/字体初始化约 0.26 s、WinForms 窗体创建约 0.2 s、控件显示与首帧约 0.2 s、读取并解析 JSON 约 0.06 s。exe 自检（`selftest.flag`）内部耗时约 134 ms（旧版约 1170 ms）。
 
