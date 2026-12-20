@@ -12,12 +12,14 @@
 
 ## 界面截图
 
-![垃圾清理](screenshots/cleanup.png)
+![垃圾清理页面](screenshots/cleanup.png)
 
 | 着色器缓存 | 软件与数据 |
 | --- | --- |
 | ![着色器缓存](screenshots/shader-cache.png) | ![软件与数据](screenshots/software.png) |
-| **其他盘清理** | **设置** |
+
+| 其他盘清理 | 设置 |
+| --- | --- |
 | ![其他盘清理](screenshots/other-drives.png) | ![设置](screenshots/settings.png) |
 
 > 深色主题，Windows 11 150% 缩放下的实际窗口截图（垃圾清理页点了「扫描」后的状态）。
