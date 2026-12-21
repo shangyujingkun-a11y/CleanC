@@ -404,6 +404,24 @@ namespace CleanC
             return res;
         }
 
+        public static bool HasMigratedData(SoftwareApp app)
+        {
+            if (app == null) return false;
+            List<MigrateItem> list;
+            if (app.Profile != null) list = ProfileMigrateList(app.Profile);
+            else list = GetGenericAppInfo(app).MigrateDirs;
+            foreach (MigrateItem m in list)
+            {
+                if (string.IsNullOrEmpty(m.Path)) continue;
+                try
+                {
+                    if (PathExists(m.Path) && Native.IsReparse(m.Path)) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
         // ------------------------------------------------------------ installed apps
 
         private static string CleanText(string s)
@@ -463,23 +481,34 @@ namespace CleanC
                                     }
                                     string iconRaw = Json.ToStr(RegGet(p, "DisplayIcon"));
                                     string icon = "";
+                                    int iconIndex = 0;
                                     if (iconRaw.Length > 0)
                                     {
-                                        iconRaw = Regex.Replace(iconRaw, "[\\x00-\\x1f]", "").Trim();
+                                        iconRaw = Regex.Replace(iconRaw, "[\\x00-\\x1f\\u200b-\\u200f\\ufeff]", "").Trim();
+                                        string iconPath = iconRaw;
+                                        string iconRest = "";
                                         if (iconRaw.StartsWith("\""))
                                         {
                                             int endQ = iconRaw.IndexOf('"', 1);
-                                            if (endQ > 1) icon = iconRaw.Substring(1, endQ - 1);
-                                            else icon = iconRaw.Trim('"');
+                                            if (endQ > 1) { iconPath = iconRaw.Substring(1, endQ - 1); iconRest = iconRaw.Substring(endQ + 1).Trim(); }
+                                            else iconPath = iconRaw.Trim('"');
                                         }
                                         else
                                         {
                                             int ci = iconRaw.LastIndexOf(',');
-                                            if (ci > 0 && Regex.IsMatch(iconRaw.Substring(ci + 1), @"^\s*-?\d+\s*$")) icon = iconRaw.Substring(0, ci);
-                                            else icon = iconRaw;
+                                            if (ci > 0 && Regex.IsMatch(iconRaw.Substring(ci + 1), @"^\s*-?\d+\s*$"))
+                                            {
+                                                iconPath = iconRaw.Substring(0, ci);
+                                                iconRest = iconRaw.Substring(ci);
+                                            }
                                         }
-                                        icon = icon.Trim().Trim('"');
-                                        if (icon.Length > 0 && !PathExists(icon)) icon = "";
+                                        iconPath = Environment.ExpandEnvironmentVariables(iconPath.Trim().Trim('"'));
+                                        if (iconRest.Length > 0)
+                                        {
+                                            Match im = Regex.Match(iconRest, @"^,?\s*(-?\d+)\s*$");
+                                            if (im.Success) int.TryParse(im.Groups[1].Value, out iconIndex);
+                                        }
+                                        if (iconPath.Length > 0 && PathExists(iconPath)) icon = iconPath;
                                     }
                                     string key = (name + "|" + dispVer + "|" + loc).ToLowerInvariant();
                                     if (!seen.Add(key)) continue;
@@ -491,11 +520,13 @@ namespace CleanC
                                     }
                                     var app = new SoftwareApp();
                                     app.Id = key; app.Name = name; app.Version = dispVer; app.Publisher = publisher;
-                                    app.InstallLocation = loc; app.IconPath = icon;
+                                    app.InstallLocation = loc; app.IconPath = icon; app.IconIndex = iconIndex;
                                     app.UninstallString = Json.ToStr(RegGet(p, "UninstallString"));
                                     app.QuietUninstallString = Json.ToStr(RegGet(p, "QuietUninstallString"));
                                     app.InstallDate = Json.ToStr(RegGet(p, "InstallDate"));
                                     app.SizeMB = sz; app.Source = "registry"; app.Profile = null;
+                                    app.RegistryHive = (ki == 2) ? "HKCU" : "HKLM";
+                                    app.RegistryKeyPath = keyPaths[ki] + "\\" + sub;
                                     res.Add(app);
                                 }
                             }
@@ -724,6 +755,7 @@ namespace CleanC
                 nr.Type = r.Type;
                 nr.Path = (r.Path ?? "").Replace("@DRIVE@", drv);
                 nr.Filter = r.Filter;
+                nr.Pattern = (r.Pattern ?? "").Replace("@DRIVE@", drv);
                 nr.Recurse = r.Recurse;
                 nr.Keep = 1;
                 nr.AllowJunction = r.AllowJunction;

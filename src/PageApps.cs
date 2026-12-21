@@ -2,7 +2,9 @@
 // and per-app data folder migration (junction). Port of page-apps.ps1.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -22,13 +24,18 @@ namespace CleanC
         private Label lblAppSearch = null;
         private TextBox txtAppSearch = null;
         private CheckBox chkAppStore = null;
+        private CheckBox chkAppMigOnly = null;
         private Button btnAppReload = null;
         private Panel bodyApps = null;
         private ListView appsView = null;
         private Panel detailApps = null;
+        private PictureBox picAppIcon = null;
         private Label lblAppName = null;
         private Label lblAppMeta = null;
         private Label lblAppPath = null;
+        private Button btnAppUninstall = null;
+        private Button btnTabClean = null;
+        private Button btnTabMigrate = null;
         private Label lblCleanCap = null;
         private Button btnAppScan = null;
         private Button btnAppClean = null;
@@ -38,8 +45,17 @@ namespace CleanC
         private Button btnAppMigrate = null;
         private TextBox txtAppNote = null;
 
+        private ImageList appIcons = null;
+        private Dictionary<string, int> appIconIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, Bitmap> appIconBitmaps = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+        private List<Bitmap> appIconOwned = new List<Bitmap>();
+        private Bitmap appFallbackBitmap = null;
+        private int appFallbackIndex = -1;
+        private bool appDetailMigMode = false;
+
         private List<SoftwareApp> appsList = new List<SoftwareApp>();
         private SoftwareApp appCurrent = null;
+        private Dictionary<string, bool> appMigratedCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, AppState> appState = new Dictionary<string, AppState>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, bool> appRuleChecked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, bool> appMigChecked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -75,12 +91,12 @@ namespace CleanC
             lblAppsTitle.Text = a.T("apps.title");
             lblAppsTitle.Font = a.FontBoldBig;
             lblAppsTitle.Location = new Point(14, 10);
-            lblAppsTitle.Size = new Size(320, 26);
+            lblAppsTitle.Size = new Size(200, 26);
             tbApps.Controls.Add(lblAppsTitle);
 
             pAppsBtns = new Panel();
             pAppsBtns.Dock = DockStyle.Right;
-            pAppsBtns.Width = 470;
+            pAppsBtns.Width = 552;
             tbApps.Controls.Add(pAppsBtns);
 
             lblAppSearch = new Label();
@@ -91,20 +107,26 @@ namespace CleanC
             pAppsBtns.Controls.Add(lblAppSearch);
 
             txtAppSearch = new TextBox();
-            txtAppSearch.Location = new Point(46, 10);
-            txtAppSearch.Size = new Size(130, 24);
+            txtAppSearch.Location = new Point(44, 10);
+            txtAppSearch.Size = new Size(118, 24);
             pAppsBtns.Controls.Add(txtAppSearch);
 
             chkAppStore = new CheckBox();
             chkAppStore.Text = a.T("apps.includeStore");
-            chkAppStore.Location = new Point(186, 11);
-            chkAppStore.Size = new Size(180, 22);
+            chkAppStore.Location = new Point(170, 11);
+            chkAppStore.Size = new Size(136, 22);
             pAppsBtns.Controls.Add(chkAppStore);
+
+            chkAppMigOnly = new CheckBox();
+            chkAppMigOnly.Text = a.T("apps.onlyMigrated");
+            chkAppMigOnly.Location = new Point(312, 11);
+            chkAppMigOnly.Size = new Size(130, 22);
+            pAppsBtns.Controls.Add(chkAppMigOnly);
 
             btnAppReload = new Button();
             btnAppReload.Text = a.T("apps.reload");
-            btnAppReload.Location = new Point(372, 8);
-            btnAppReload.Size = new Size(90, 28);
+            btnAppReload.Location = new Point(448, 8);
+            btnAppReload.Size = new Size(96, 28);
             pAppsBtns.Controls.Add(btnAppReload);
 
             bodyApps = new Panel();
@@ -125,20 +147,40 @@ namespace CleanC
             appsView.Columns.Add(a.T("apps.colProfile"), 150);
             appsView.Columns.Add(a.T("apps.colSource"), 90);
             a.AddListViewHeaderTheme(appsView);
+            appIcons = new ImageList();
+            appIcons.ImageSize = new Size(18, 18);
+            appIcons.ColorDepth = ColorDepth.Depth32Bit;
+            appsView.SmallImageList = appIcons;
             bodyApps.Controls.Add(appsView);
 
             detailApps = new Panel();
             detailApps.Dock = DockStyle.Right;
             detailApps.Width = 420;
+            detailApps.Size = new Size(420, 640);
             detailApps.Tag = "card";
             bodyApps.Controls.Add(detailApps);
+
+            picAppIcon = new PictureBox();
+            picAppIcon.Location = new Point(12, 8);
+            picAppIcon.Size = new Size(32, 32);
+            picAppIcon.BackColor = Color.Transparent;
+            picAppIcon.SizeMode = PictureBoxSizeMode.Zoom;
+            detailApps.Controls.Add(picAppIcon);
 
             lblAppName = new Label();
             lblAppName.Text = a.T("apps.selectHint");
             lblAppName.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
-            lblAppName.Location = new Point(12, 8);
-            lblAppName.Size = new Size(396, 24);
+            lblAppName.Location = new Point(52, 8);
+            lblAppName.Size = new Size(228, 24);
+            lblAppName.AutoEllipsis = true;
             detailApps.Controls.Add(lblAppName);
+
+            btnAppUninstall = new Button();
+            btnAppUninstall.Text = a.T("apps.btnUninstall");
+            btnAppUninstall.Location = new Point(288, 6);
+            btnAppUninstall.Size = new Size(120, 28);
+            btnAppUninstall.Enabled = false;
+            detailApps.Controls.Add(btnAppUninstall);
 
             lblAppMeta = new Label();
             lblAppMeta.Tag = "muted";
@@ -154,25 +196,37 @@ namespace CleanC
             lblAppPath.Size = new Size(396, 32);
             detailApps.Controls.Add(lblAppPath);
 
+            btnTabClean = new Button();
+            btnTabClean.Text = string.Format(a.T("apps.tabClean"), 0);
+            btnTabClean.Location = new Point(12, 88);
+            btnTabClean.Size = new Size(128, 28);
+            detailApps.Controls.Add(btnTabClean);
+
+            btnTabMigrate = new Button();
+            btnTabMigrate.Text = string.Format(a.T("apps.tabMigrate"), 0);
+            btnTabMigrate.Location = new Point(144, 88);
+            btnTabMigrate.Size = new Size(144, 28);
+            detailApps.Controls.Add(btnTabMigrate);
+
             lblCleanCap = new Label();
             lblCleanCap.Text = a.T("apps.capClean");
             lblCleanCap.Font = a.FontBold;
-            lblCleanCap.Location = new Point(12, 92);
-            lblCleanCap.Size = new Size(180, 22);
+            lblCleanCap.Location = new Point(12, 124);
+            lblCleanCap.Size = new Size(190, 22);
             detailApps.Controls.Add(lblCleanCap);
 
             btnAppScan = new Button();
             btnAppScan.Text = a.T("common.scan");
-            btnAppScan.Location = new Point(206, 88);
-            btnAppScan.Size = new Size(90, 26);
+            btnAppScan.Location = new Point(204, 121);
+            btnAppScan.Size = new Size(86, 26);
             btnAppScan.Enabled = false;
             detailApps.Controls.Add(btnAppScan);
 
             btnAppClean = new Button();
             btnAppClean.Text = a.T("clean.cleanButton");
             btnAppClean.Tag = "accent";
-            btnAppClean.Location = new Point(302, 88);
-            btnAppClean.Size = new Size(106, 26);
+            btnAppClean.Location = new Point(296, 121);
+            btnAppClean.Size = new Size(112, 26);
             btnAppClean.Enabled = false;
             detailApps.Controls.Add(btnAppClean);
 
@@ -182,8 +236,8 @@ namespace CleanC
             appCleanList.FullRowSelect = true;
             appCleanList.HideSelection = false;
             appCleanList.BorderStyle = BorderStyle.FixedSingle;
-            appCleanList.Location = new Point(12, 120);
-            appCleanList.Size = new Size(396, 160);
+            appCleanList.Location = new Point(12, 152);
+            appCleanList.Size = new Size(396, 244);
             appCleanList.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             appCleanList.Columns.Add(a.T("apps.colRule"), 238);
             ColumnHeader colSize = appCleanList.Columns.Add(a.T("clean.colSize"), 76);
@@ -195,7 +249,7 @@ namespace CleanC
             lblMigCap = new Label();
             lblMigCap.Text = a.T("apps.capMigrate");
             lblMigCap.Font = a.FontBold;
-            lblMigCap.Location = new Point(12, 288);
+            lblMigCap.Location = new Point(12, 124);
             lblMigCap.Size = new Size(396, 22);
             detailApps.Controls.Add(lblMigCap);
 
@@ -205,8 +259,8 @@ namespace CleanC
             appMigList.FullRowSelect = true;
             appMigList.HideSelection = false;
             appMigList.BorderStyle = BorderStyle.FixedSingle;
-            appMigList.Location = new Point(12, 314);
-            appMigList.Size = new Size(396, 104);
+            appMigList.Location = new Point(12, 152);
+            appMigList.Size = new Size(396, 244);
             appMigList.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             appMigList.Columns.Add(a.T("apps.colDir"), 160);
             appMigList.Columns.Add(a.T("apps.colDesc"), 144);
@@ -216,8 +270,8 @@ namespace CleanC
 
             btnAppMigrate = new Button();
             btnAppMigrate.Text = a.T("apps.btnMigrate");
-            btnAppMigrate.Location = new Point(12, 428);
-            btnAppMigrate.Size = new Size(140, 28);
+            btnAppMigrate.Location = new Point(12, 404);
+            btnAppMigrate.Size = new Size(160, 28);
             btnAppMigrate.Enabled = false;
             detailApps.Controls.Add(btnAppMigrate);
 
@@ -225,11 +279,48 @@ namespace CleanC
             txtAppNote.Multiline = true;
             txtAppNote.ReadOnly = true;
             txtAppNote.ScrollBars = ScrollBars.Vertical;
-            txtAppNote.Location = new Point(12, 464);
-            txtAppNote.Size = new Size(396, 150);
+            txtAppNote.Location = new Point(12, 444);
+            txtAppNote.Size = new Size(396, 170);
             txtAppNote.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             txtAppNote.Font = new Font("Microsoft YaHei UI", 8f);
             detailApps.Controls.Add(txtAppNote);
+            SetDetailMode(false);
+        }
+
+        private void StyleTab(Button b, bool active)
+        {
+            if (b == null) return;
+            b.Tag = active ? "accent" : "";
+            b.FlatStyle = FlatStyle.Flat;
+            if (a.Pal.Count == 0) return;
+            if (active)
+            {
+                b.BackColor = a.P("accent");
+                b.ForeColor = a.P("selFg");
+                b.FlatAppearance.BorderColor = a.P("accent");
+                b.FlatAppearance.MouseOverBackColor = a.P("accentHover");
+            }
+            else
+            {
+                b.BackColor = a.P("btn");
+                b.ForeColor = a.P("fg");
+                b.FlatAppearance.BorderColor = a.P("border");
+                b.FlatAppearance.MouseOverBackColor = a.P("btnHover");
+            }
+        }
+
+        private void SetDetailMode(bool migrate)
+        {
+            appDetailMigMode = migrate;
+            lblCleanCap.Visible = !migrate;
+            btnAppScan.Visible = !migrate;
+            btnAppClean.Visible = !migrate;
+            appCleanList.Visible = !migrate;
+            lblMigCap.Visible = migrate;
+            appMigList.Visible = migrate;
+            btnAppMigrate.Visible = migrate;
+            StyleTab(btnTabClean, !migrate);
+            StyleTab(btnTabMigrate, migrate);
         }
 
         private void WireEvents()
@@ -308,6 +399,42 @@ namespace CleanC
                 catch (Exception ex) { a.LogStart("apps includeStore error: " + ex.Message); }
             };
 
+            chkAppMigOnly.Click += delegate(object sender, EventArgs e)
+            {
+                try
+                {
+                    if (chkAppMigOnly.Checked)
+                    {
+                        a.SetStatus(a.T("apps.checkingMigrated"));
+                        Application.DoEvents();
+                    }
+                    RebuildAppsList();
+                }
+                catch (Exception ex) { a.LogStart("apps migrated filter error: " + ex.Message); }
+            };
+
+            btnTabClean.Click += delegate
+            {
+                try { SetDetailMode(false); }
+                catch (Exception ex) { a.LogStart("apps tab clean error: " + ex.Message); }
+            };
+
+            btnTabMigrate.Click += delegate
+            {
+                try { SetDetailMode(true); }
+                catch (Exception ex) { a.LogStart("apps tab migrate error: " + ex.Message); }
+            };
+
+            btnAppUninstall.Click += delegate(object sender, EventArgs e)
+            {
+                try { StartAppUninstall(); }
+                catch (Exception ex)
+                {
+                    a.LogStart("app uninstall error: " + ex.Message);
+                    a.ShowMsg(a.T("apps.uninstallFailed") + " " + ex.Message, "error");
+                }
+            };
+
             btnAppScan.Click += delegate(object sender, EventArgs e)
             {
                 try { StartAppScan(); }
@@ -353,6 +480,165 @@ namespace CleanC
             return false;
         }
 
+        private string AppIconKey(SoftwareApp app)
+        {
+            if (app == null) return "";
+            return (app.Id ?? "") + "|" + (app.IconPath ?? "") + "|" + app.IconIndex.ToString() + "|" + (app.InstallLocation ?? "");
+        }
+
+        private void ResetAppIcons()
+        {
+            try { appsView.Items.Clear(); } catch { }
+            foreach (Bitmap b in appIconOwned) { try { b.Dispose(); } catch { } }
+            appIconOwned.Clear();
+            if (appFallbackBitmap != null) { try { appFallbackBitmap.Dispose(); } catch { } appFallbackBitmap = null; }
+            appIconBitmaps.Clear();
+            appIconIndex.Clear();
+            appFallbackIndex = -1;
+            try { if (appIcons != null) appIcons.Images.Clear(); } catch { }
+        }
+
+        private Bitmap LoadIconBitmap(string path, int index)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+                string ext = Path.GetExtension(path).ToLowerInvariant();
+                if (ext == ".ico")
+                {
+                    try { using (Icon ic = new Icon(path, new Size(32, 32))) return ic.ToBitmap(); }
+                    catch { }
+                }
+                Icon ico = Native.ExtractIconFromFile(path, index, false);
+                if (ico == null)
+                {
+                    try { ico = Icon.ExtractAssociatedIcon(path); }
+                    catch { ico = null; }
+                }
+                if (ico == null) return null;
+                using (ico)
+                {
+                    using (Bitmap src = ico.ToBitmap())
+                    {
+                        Bitmap bmp = new Bitmap(32, 32);
+                        using (Graphics g = Graphics.FromImage(bmp))
+                        {
+                            g.Clear(Color.Transparent);
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                            g.DrawImage(src, new Rectangle(0, 0, 32, 32));
+                        }
+                        return bmp;
+                    }
+                }
+            }
+            catch { return null; }
+        }
+
+        private string FindBestExe(SoftwareApp app)
+        {
+            try
+            {
+                string loc = app.InstallLocation ?? "";
+                if (loc.Length == 0 || !Directory.Exists(loc)) return "";
+                if (app.Profile != null && app.Profile.Exe != null)
+                {
+                    foreach (string en in app.Profile.Exe)
+                    {
+                        if (string.IsNullOrEmpty(en)) continue;
+                        string p = Path.Combine(loc, en);
+                        if (File.Exists(p)) return p;
+                    }
+                }
+                string[] files = Directory.GetFiles(loc, "*.exe");
+                string[] bad = new string[] { "unins", "uninstall", "setup", "update", "updater", "crash", "helper", "install", "vc_redist" };
+                string best = "";
+                long bestLen = -1;
+                foreach (string f in files)
+                {
+                    string nm = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
+                    bool skip = false;
+                    foreach (string b in bad) { if (nm.StartsWith(b) || nm.Contains("unins")) { skip = true; break; } }
+                    if (skip) continue;
+                    long len = 0;
+                    try { len = new FileInfo(f).Length; } catch { }
+                    if (len > bestLen) { bestLen = len; best = f; }
+                }
+                return best;
+            }
+            catch { return ""; }
+        }
+
+        private Bitmap BuildAppIconBitmap(SoftwareApp app)
+        {
+            try
+            {
+                if (app == null) return null;
+                string iconPath = app.IconPath ?? "";
+                if (iconPath.Length > 0)
+                {
+                    Bitmap bmp = LoadIconBitmap(iconPath, app.IconIndex);
+                    if (bmp != null) return bmp;
+                }
+                string exe = FindBestExe(app);
+                if (exe.Length > 0)
+                {
+                    Bitmap bmp2 = LoadIconBitmap(exe, 0);
+                    if (bmp2 != null) return bmp2;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private int EnsureAppIcon(SoftwareApp app)
+        {
+            string key = AppIconKey(app);
+            int idx;
+            if (appIconIndex.TryGetValue(key, out idx)) return idx;
+            Bitmap bmp = BuildAppIconBitmap(app);
+            if (bmp != null)
+            {
+                appIconOwned.Add(bmp);
+                appIcons.Images.Add(bmp);
+                idx = appIcons.Images.Count - 1;
+                appIconIndex[key] = idx;
+                appIconBitmaps[key] = bmp;
+                return idx;
+            }
+            if (appFallbackIndex < 0)
+            {
+                if (appFallbackBitmap == null)
+                {
+                    try { appFallbackBitmap = SystemIcons.Application.ToBitmap(); }
+                    catch { appFallbackBitmap = new Bitmap(32, 32); }
+                }
+                appIcons.Images.Add(appFallbackBitmap);
+                appFallbackIndex = appIcons.Images.Count - 1;
+            }
+            appIconIndex[key] = appFallbackIndex;
+            appIconBitmaps[key] = appFallbackBitmap;
+            return appFallbackIndex;
+        }
+
+        private string AppMigKey(SoftwareApp app)
+        {
+            if (app == null) return "";
+            return (app.Id ?? "") + "|" + (app.Name ?? "");
+        }
+
+        private bool IsAppMigratedCached(SoftwareApp app)
+        {
+            if (app == null) return false;
+            string key = AppMigKey(app);
+            bool v;
+            if (appMigratedCache.TryGetValue(key, out v)) return v;
+            try { v = Engine.HasMigratedData(app); }
+            catch { v = false; }
+            appMigratedCache[key] = v;
+            return v;
+        }
+
         private void RebuildAppsList()
         {
             appsView.BeginUpdate();
@@ -363,12 +649,13 @@ namespace CleanC
                 int count = 0;
                 foreach (SoftwareApp app in appsList)
                 {
+                    if (chkAppMigOnly.Checked && !IsAppMigratedCached(app)) continue;
                     if (q.Length > 0)
                     {
                         string hay = ((app.Name ?? "") + " " + (app.Publisher ?? "") + " " + (app.InstallLocation ?? "")).ToLowerInvariant();
                         if (!hay.Contains(q)) continue;
                     }
-                    ListViewItem row = new ListViewItem(app.Name ?? "");
+                    ListViewItem row = new ListViewItem(app.Name ?? "", EnsureAppIcon(app));
                     row.Tag = app;
                     row.SubItems.Add(app.Version ?? "");
                     string profTxt = a.T("apps.noProfile");
@@ -421,6 +708,8 @@ namespace CleanC
             }
             appsList = outList.OrderBy(x => (x.Name ?? "").ToLowerInvariant()).ToList();
             appState = new Dictionary<string, AppState>(StringComparer.OrdinalIgnoreCase);
+            appMigratedCache.Clear();
+            ResetAppIcons();
             RebuildAppsList();
         }
 
@@ -470,9 +759,13 @@ namespace CleanC
                 lblAppMeta.Text = "";
                 lblAppPath.Text = "";
                 txtAppNote.Text = "";
+                picAppIcon.Image = null;
+                btnAppUninstall.Enabled = false;
                 btnAppScan.Enabled = false;
                 btnAppClean.Enabled = false;
                 btnAppMigrate.Enabled = false;
+                btnTabClean.Text = string.Format(a.T("apps.tabClean"), 0);
+                btnTabMigrate.Text = string.Format(a.T("apps.tabMigrate"), 0);
                 return;
             }
             lblAppName.Text = app.Name ?? "";
@@ -485,7 +778,15 @@ namespace CleanC
             {
                 lblAppPath.Text = a.T("apps.pathUnknown");
             }
+            EnsureAppIcon(app);
+            Bitmap curIcon;
+            if (appIconBitmaps.TryGetValue(AppIconKey(app), out curIcon)) picAppIcon.Image = curIcon;
+            else picAppIcon.Image = appFallbackBitmap;
+            btnAppUninstall.Enabled = string.Equals(app.Source, "store", StringComparison.OrdinalIgnoreCase)
+                || !string.IsNullOrEmpty(app.UninstallString) || !string.IsNullOrEmpty(app.QuietUninstallString);
             AppState st = GetAppRulesFor(app);
+            btnTabClean.Text = string.Format(a.T("apps.tabClean"), st.Rules.Count);
+            btnTabMigrate.Text = string.Format(a.T("apps.tabMigrate"), st.Migrate.Count);
             List<string> notes = new List<string>();
             if (st.Generic)
             {
@@ -765,6 +1066,114 @@ namespace CleanC
             }
             if (failed > 0) a.ShowMsg(show, "warn");
             else a.ShowMsg(show, "info");
+        }
+
+        private void StartAppUninstall()
+        {
+            SoftwareApp app = appCurrent;
+            if (app == null) return;
+            string name = app.Name ?? "";
+            if (!a.ShowAsk(string.Format(a.T("apps.confirmUninstall"), name), "warn")) return;
+            string err;
+            Process p = Engine.StartUninstaller(app, out err);
+            if (p == null)
+            {
+                a.ShowMsg(string.Format(a.T("apps.uninstallFailed"), err ?? ""), "warn");
+                return;
+            }
+            DateTime started = DateTime.Now;
+            a.SetStatus(string.Format(a.T("apps.uninstalling"), name));
+            Application.DoEvents();
+            try
+            {
+                while (true)
+                {
+                    Application.DoEvents();
+                    bool exited = false;
+                    try { exited = p.HasExited; } catch { exited = true; }
+                    if (exited && !Engine.UninstallerChildBusy(app, started.AddSeconds(-2))) break;
+                    if ((DateTime.Now - started).TotalMinutes > 15) break;
+                    System.Threading.Thread.Sleep(80);
+                }
+            }
+            finally { try { p.Dispose(); } catch { } }
+
+            if (!string.Equals(app.Source, "store", StringComparison.OrdinalIgnoreCase) && Engine.AppRegistryKeyExists(app))
+            {
+                DateTime settle = DateTime.Now;
+                while ((DateTime.Now - settle).TotalSeconds < 8)
+                {
+                    Application.DoEvents();
+                    if (!Engine.AppRegistryKeyExists(app)) break;
+                    if (Engine.UninstallerChildBusy(app, started.AddSeconds(-2))) settle = DateTime.Now;
+                    System.Threading.Thread.Sleep(150);
+                }
+            }
+
+            bool still = Engine.AppStillListed(app);
+            if (still)
+            {
+                a.ResetProgress();
+                a.SetStatus(a.T("apps.uninstallCancelled"));
+                a.ShowMsg(a.T("apps.uninstallCancelledMsg"), "warn");
+                LoadAppsList();
+                return;
+            }
+
+            a.SetStatus(a.T("apps.uninstallScanning"));
+            Application.DoEvents();
+            List<LeftoverItem> leftovers = Engine.ScanLeftovers(app);
+            if (leftovers.Count == 0)
+            {
+                a.SetStatus(a.T("status.ready"));
+                a.ShowMsg(string.Format(a.T("apps.uninstallDoneNoLeftover"), name), "info");
+                appCurrent = null;
+                UpdateAppDetail(null);
+                LoadAppsList();
+                a.UpdateHeaderInfo();
+                return;
+            }
+
+            int removed = 0;
+            int failed = 0;
+            List<string> logLines = new List<string>();
+            logLines.Add("==== CleanC uninstall " + name + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+            using (LeftoverDialog dlg = new LeftoverDialog(a, app, leftovers))
+            {
+                if (dlg.ShowDialog(a.Form) == DialogResult.OK)
+                {
+                    foreach (LeftoverItem it in dlg.SelectedItems)
+                    {
+                        Application.DoEvents();
+                        string e2;
+                        bool ok = Engine.RemoveLeftover(it, a.Form.Handle, out e2);
+                        if (ok)
+                        {
+                            removed++;
+                            logLines.Add("[removed] " + it.Path);
+                        }
+                        else
+                        {
+                            failed++;
+                            logLines.Add("[failed] " + it.Path + " : " + (e2 ?? ""));
+                        }
+                    }
+                    try { File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true)); } catch { }
+                    string summary = string.Format(a.T("apps.leftoverResult"), removed, failed);
+                    if (failed > 0) a.ShowMsg(summary, "warn");
+                    else a.ShowMsg(summary, "info");
+                }
+                else
+                {
+                    logLines.Add("[kept] leftovers=" + leftovers.Count);
+                    try { File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true)); } catch { }
+                }
+            }
+            appCurrent = null;
+            UpdateAppDetail(null);
+            LoadAppsList();
+            a.UpdateHeaderInfo();
+            a.SetStatus(a.T("status.ready"));
         }
     }
 }

@@ -1,6 +1,7 @@
 // CleanC Native.cs -- Win32 interop: dark titlebar, window messages, console attach,
 // reparse point / junction helpers, recycle bin.
 using System;
+using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -100,8 +101,10 @@ namespace CleanC
                 }
                 else if (tag == IO_REPARSE_TAG_SYMLINK)
                 {
-                    substOff = BitConverter.ToUInt16(buf, baseOff + 4);
-                    substLen = BitConverter.ToUInt16(buf, baseOff + 6);
+                    // SYMLINK_REPARSE_BUFFER: SubstituteNameOffset(2), SubstituteNameLength(2),
+                    // Flags(4), PrintNameOffset(2), PrintNameLength(2) -- path starts at +12.
+                    substOff = BitConverter.ToUInt16(buf, baseOff);
+                    substLen = BitConverter.ToUInt16(buf, baseOff + 2);
                 }
                 else return "";
                 int pathBase = (tag == IO_REPARSE_TAG_MOUNT_POINT) ? baseOff + 8 : baseOff + 12;
@@ -156,6 +159,69 @@ namespace CleanC
         private static bool IsJunctionNow(string p)
         {
             try { return IsReparse(p); } catch { return false; }
+        }
+
+        // ---------------------------------------------------------------- icons + recycle
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint ExtractIconEx(string file, int index, out IntPtr large, out IntPtr small, uint count);
+
+        [DllImport("user32.dll")]
+        private static extern bool DestroyIcon(IntPtr hIcon);
+
+        /// <summary>Extract one icon frame from an exe/dll/ico. Returns a detached Icon or null.</summary>
+        public static Icon ExtractIconFromFile(string file, int index, bool small)
+        {
+            IntPtr large = IntPtr.Zero;
+            IntPtr smallIcon = IntPtr.Zero;
+            try
+            {
+                uint got = ExtractIconEx(file, index, out large, out smallIcon, 1);
+                if (got == 0) return null;
+                IntPtr h = small ? smallIcon : large;
+                if (h == IntPtr.Zero) h = large != IntPtr.Zero ? large : smallIcon;
+                if (h == IntPtr.Zero) return null;
+                using (Icon tmp = Icon.FromHandle(h)) return (Icon)tmp.Clone();
+            }
+            catch { return null; }
+            finally
+            {
+                if (large != IntPtr.Zero) DestroyIcon(large);
+                if (smallIcon != IntPtr.Zero) DestroyIcon(smallIcon);
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct SHFILEOPSTRUCT
+        {
+            public IntPtr hwnd;
+            public uint wFunc;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pFrom;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pTo;
+            public ushort fFlags;
+            [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+            public IntPtr hNameMappings;
+            [MarshalAs(UnmanagedType.LPWStr)] public string lpszProgressTitle;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
+
+        /// <summary>Send one file/folder to the Recycle Bin. Returns 0 on success.</summary>
+        public static int RecyclePath(string path, IntPtr owner)
+        {
+            if (string.IsNullOrEmpty(path)) return -1;
+            try
+            {
+                SHFILEOPSTRUCT op = new SHFILEOPSTRUCT();
+                op.hwnd = owner;
+                op.wFunc = 3; // FO_DELETE
+                op.pFrom = path + "\0\0";
+                op.pTo = null;
+                op.fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400; // ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI
+                return SHFileOperation(ref op);
+            }
+            catch { return -1; }
         }
     }
 }

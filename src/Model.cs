@@ -138,12 +138,26 @@ namespace CleanC
         public string Publisher = "";
         public string InstallLocation = "";
         public string IconPath = "";
+        public int IconIndex = 0;
         public string UninstallString = "";
         public string QuietUninstallString = "";
         public string InstallDate = "";
         public double SizeMB = 0;
         public string Source = "registry";
+        public string RegistryHive = "";
+        public string RegistryKeyPath = "";
         public Profile Profile = null;
+    }
+
+    public class LeftoverItem
+    {
+        public string Kind = "dir";
+        public string Path = "";
+        public string Note = "";
+        public double MB = 0;
+        public bool IsRegistry = false;
+        public bool IsLink = false;
+        public bool Checked = true;
     }
 
     public class GenericInfo
