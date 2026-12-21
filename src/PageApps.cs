@@ -260,6 +260,7 @@ namespace CleanC
             appMigList.FullRowSelect = true;
             appMigList.HideSelection = false;
             appMigList.BorderStyle = BorderStyle.FixedSingle;
+            appMigList.ShowItemToolTips = true;
             appMigList.Location = new Point(12, 152);
             appMigList.Size = new Size(396, 244);
             appMigList.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -369,7 +370,11 @@ namespace CleanC
                     if (lv == null) lv = appMigList;
                     if (e.Index < 0 || e.Index >= lv.Items.Count) return;
                     ListViewItem item = lv.Items[e.Index];
-                    if (item == null || item.Tag == null) return;
+                    if (item == null || item.Tag == null)
+                    {
+                        if (item != null) e.NewValue = e.CurrentValue;
+                        return;
+                    }
                     MigrateItem m = item.Tag as MigrateItem;
                     if (m == null) return;
                     appMigChecked[m.Path ?? ""] = (e.NewValue == CheckState.Checked);
@@ -634,7 +639,7 @@ namespace CleanC
             string key = AppMigKey(app);
             bool v;
             if (appMigratedCache.TryGetValue(key, out v)) return v;
-            try { v = Engine.HasMigratedData(app); }
+            try { v = Engine.HasMigratedContent(app); }
             catch { v = false; }
             appMigratedCache[key] = v;
             return v;
@@ -796,8 +801,11 @@ namespace CleanC
             btnAppUninstall.Enabled = string.Equals(app.Source, "store", StringComparison.OrdinalIgnoreCase)
                 || !string.IsNullOrEmpty(app.UninstallString) || !string.IsNullOrEmpty(app.QuietUninstallString);
             AppState st = GetAppRulesFor(app);
+            InstallMigrationInfo insMig = new InstallMigrationInfo();
+            try { insMig = Engine.GetInstallMigrationInfo(app); } catch { }
+            int migShowCount = st.Migrate.Count + (insMig.IsMigrated ? 1 : 0);
             btnTabClean.Text = string.Format(a.T("apps.tabClean"), st.Rules.Count);
-            btnTabMigrate.Text = string.Format(a.T("apps.tabMigrate"), st.Migrate.Count);
+            btnTabMigrate.Text = string.Format(a.T("apps.tabMigrate"), migShowCount);
             List<string> notes = new List<string>();
             if (st.Generic)
             {
@@ -818,6 +826,12 @@ namespace CleanC
             }
             if (st.Rules.Count == 0) notes.Add(a.T("apps.noteNoClean"));
             if (st.Migrate.Count == 0) notes.Add(a.T("apps.noteNoMigrate"));
+            if (insMig.IsMigrated)
+            {
+                if (insMig.IsLink) notes.Add(string.Format(a.T("apps.noteInstallLink"), insMig.Source, insMig.Target));
+                else notes.Add(string.Format(a.T("apps.noteInstallOther"), insMig.Source));
+                notes.Add(a.T("apps.noteInstallReadOnly"));
+            }
             notes.Add("");
             notes.Add(a.T("apps.noteJunction"));
             if (!string.IsNullOrEmpty(app.InstallLocation))
@@ -834,6 +848,17 @@ namespace CleanC
                 row.SubItems.Add(a.T("apps.stUnchecked"));
                 appCleanList.Items.Add(row);
                 appRuleChecked[r.Id ?? ""] = false;
+            }
+            if (insMig.IsMigrated)
+            {
+                ListViewItem irow = new ListViewItem(a.T("apps.migInstallDir"));
+                irow.Tag = null;
+                string detail = insMig.IsLink ? (insMig.Source + " -> " + insMig.Target) : insMig.Source;
+                irow.SubItems.Add(detail);
+                irow.SubItems.Add(insMig.IsLink ? a.T("apps.migLink") : a.T("apps.migOtherDrive"));
+                irow.ToolTipText = detail;
+                appMigList.ShowItemToolTips = true;
+                appMigList.Items.Add(irow);
             }
             foreach (MigrateItem m in st.Migrate)
             {

@@ -422,6 +422,158 @@ namespace CleanC
             return false;
         }
 
+        public static bool HasMigratedContent(SoftwareApp app)
+        {
+            if (app == null) return false;
+            if (HasMigratedData(app)) return true;
+            try { return GetInstallMigrationInfo(app).IsMigrated; }
+            catch { return false; }
+        }
+
+        private static string ProbeAppDir(string raw, bool isCommand)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            string s = raw.Trim();
+            if (s.Length == 0) return "";
+            if (isCommand)
+            {
+                if (s[0] == '"')
+                {
+                    int q = s.IndexOf('"', 1);
+                    if (q > 1) s = s.Substring(1, q - 1);
+                    else s = s.Trim('"');
+                }
+                else
+                {
+                    Match m = Regex.Match(s, @"^(.+?\.exe)(\s|$)", RegexOptions.IgnoreCase);
+                    if (m.Success) s = m.Groups[1].Value;
+                    else
+                    {
+                        int sp = s.IndexOf(' ');
+                        if (sp > 0) s = s.Substring(0, sp);
+                    }
+                }
+            }
+            else
+            {
+                s = s.Trim().Trim('"');
+                int ci = s.LastIndexOf(',');
+                if (ci > 0 && Regex.IsMatch(s.Substring(ci + 1), @"^\s*-?\d+\s*$")) s = s.Substring(0, ci).Trim().Trim('"');
+            }
+            s = Environment.ExpandEnvironmentVariables(s);
+            if (s.Length == 0) return "";
+            try
+            {
+                if (File.Exists(s))
+                {
+                    string d = Path.GetDirectoryName(s);
+                    if (!string.IsNullOrEmpty(d) && Directory.Exists(d)) return d;
+                }
+                if (Directory.Exists(s)) return s;
+            }
+            catch { }
+            return "";
+        }
+
+        private static List<string> GetAppInstallDirHints(SoftwareApp app)
+        {
+            var res = new List<string>();
+            if (app == null) return res;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string locDir = "";
+            if (!string.IsNullOrEmpty(app.InstallLocation))
+            {
+                try
+                {
+                    string loc = Environment.ExpandEnvironmentVariables(app.InstallLocation.Trim().Trim('"'));
+                    if (Directory.Exists(loc)) locDir = Path.GetFullPath(loc).TrimEnd('\\');
+                }
+                catch { }
+            }
+            if (locDir.Length > 0)
+            {
+                res.Add(locDir);
+                return res;
+            }
+            string[] dirs = new string[] {
+                ProbeAppDir(app.IconPath, false),
+                ProbeAppDir(app.UninstallString, true),
+                ProbeAppDir(app.QuietUninstallString, true)
+            };
+            foreach (string d in dirs)
+            {
+                if (string.IsNullOrEmpty(d)) continue;
+                string full = d;
+                try { full = Path.GetFullPath(d).TrimEnd('\\'); } catch { }
+                if (seen.Add(full)) res.Add(full);
+            }
+            return res;
+        }
+
+        public static InstallMigrationInfo GetInstallMigrationInfo(SoftwareApp app)
+        {
+            var info = new InstallMigrationInfo();
+            if (app == null) return info;
+            List<string> hints = GetAppInstallDirHints(app);
+            if (hints.Count == 0) return info;
+            info.Source = hints[0];
+            info.Target = hints[0];
+            string winDir = "";
+            string sysRoot = "";
+            try
+            {
+                winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                if (!string.IsNullOrEmpty(winDir)) sysRoot = Path.GetPathRoot(winDir) ?? "";
+            }
+            catch { }
+            bool foundOther = false;
+            foreach (string full in hints)
+            {
+                string p = full;
+                while (!string.IsNullOrEmpty(p) && p.Length > 3)
+                {
+                    try
+                    {
+                        if (Directory.Exists(p) && Native.IsReparse(p))
+                        {
+                            string t = Native.GetLinkTarget(p);
+                            if (!string.IsNullOrEmpty(t))
+                            {
+                                if (Path.IsPathRooted(t))
+                                {
+                                    info.IsMigrated = true; info.IsLink = true;
+                                    info.OnOtherDrive = false;
+                                    info.Source = p; info.Target = t;
+                                    return info;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                    try { p = Path.GetDirectoryName(p); } catch { break; }
+                }
+                if (!foundOther && sysRoot.Length >= 2 && Directory.Exists(full))
+                {
+                    try
+                    {
+                        string root = Path.GetPathRoot(full) ?? "";
+                        if (root.Length >= 2 && !string.Equals(root, sysRoot, StringComparison.OrdinalIgnoreCase))
+                        {
+                            DriveInfo di = new DriveInfo(root);
+                            if (di.DriveType == DriveType.Fixed)
+                            {
+                                foundOther = true;
+                                info.IsMigrated = true; info.OnOtherDrive = true;
+                                info.Source = full; info.Target = full;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            return info;
+        }
+
         // ------------------------------------------------------------ installed apps
 
         private static string CleanText(string s)

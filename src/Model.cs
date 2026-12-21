@@ -130,6 +130,15 @@ namespace CleanC
         public double MB = 0;
     }
 
+    public class InstallMigrationInfo
+    {
+        public bool IsMigrated = false;
+        public bool IsLink = false;
+        public bool OnOtherDrive = false;
+        public string Source = "";
+        public string Target = "";
+    }
+
     public class SoftwareApp
     {
         public string Id = "";
