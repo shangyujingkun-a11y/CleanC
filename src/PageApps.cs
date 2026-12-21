@@ -142,10 +142,10 @@ namespace CleanC
             appsView.HideSelection = false;
             appsView.MultiSelect = false;
             appsView.BorderStyle = BorderStyle.FixedSingle;
-            appsView.Columns.Add(a.T("apps.colName"), 240);
-            appsView.Columns.Add(a.T("apps.colVersion"), 86);
-            appsView.Columns.Add(a.T("apps.colProfile"), 150);
-            appsView.Columns.Add(a.T("apps.colSource"), 90);
+            appsView.Columns.Add(a.T("apps.colName"), 220);
+            appsView.Columns.Add(a.T("apps.colVersion"), 76);
+            appsView.Columns.Add(a.T("apps.colProfile"), 132);
+            appsView.Columns.Add(a.T("apps.colSource"), 76);
             a.AddListViewHeaderTheme(appsView);
             appIcons = new ImageList();
             appIcons.ImageSize = new Size(18, 18);
@@ -193,7 +193,8 @@ namespace CleanC
             lblAppPath.Tag = "muted";
             lblAppPath.Text = "";
             lblAppPath.Location = new Point(12, 54);
-            lblAppPath.Size = new Size(396, 32);
+            lblAppPath.Size = new Size(396, 28);
+            lblAppPath.AutoEllipsis = true;
             detailApps.Controls.Add(lblAppPath);
 
             btnTabClean = new Button();
@@ -809,6 +810,11 @@ namespace CleanC
             if (st.Migrate.Count == 0) notes.Add(a.T("apps.noteNoMigrate"));
             notes.Add("");
             notes.Add(a.T("apps.noteJunction"));
+            if (!string.IsNullOrEmpty(app.InstallLocation))
+            {
+                notes.Add("");
+                notes.Add(string.Format(a.T("apps.pathFmt"), app.InstallLocation));
+            }
 
             foreach (Rule r in st.Rules)
             {
