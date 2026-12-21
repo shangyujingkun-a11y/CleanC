@@ -74,11 +74,34 @@ foreach ($p in @('C:\', 'C:\Windows', 'C:\Users', 'C:\Windows\System32', "$env:U
 }
 Write-Host ''
 Write-Host 'regression checks (must all be protected):'
-foreach ($p in @('C:\ProgramData\Riot Games\Metadata', 'C:\ProgramData\Riot Games\RiotClientInstalls.json', 'C:\Windows\Installer', 'C:\Windows\WinSxS')) {
+foreach ($p in @('C:\ProgramData\Riot Games\Metadata', 'C:\ProgramData\Riot Games\RiotClientInstalls.json', 'C:\Windows\Installer', 'C:\Windows\WinSxS', 'C:\Windows\System32\drivers', 'C:\Program Files\WindowsApps')) {
+    if (-not (Test-Path -LiteralPath $p)) { continue }
     $r = Test-CleanTargetSafe -Path $p -FileOp $false
     if ($r) { Write-Host ('  OK    {0,-52} -> {1}' -f $p, $r) -ForegroundColor Green }
     else { Write-Host ('  FAIL  {0,-52} -> NOT PROTECTED' -f $p) -ForegroundColor Red; $fail++ }
 }
+
+Write-Host ''
+Write-Host 'shallow top-level rules (existing ones must not be too shallow):'
+foreach ($p in @('C:\Temp', 'C:\NVIDIA', 'C:\AMD', 'C:\Intel', 'C:\DiskGenius_WinPE')) {
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    $r = Test-CleanTargetSafe -Path $p -FileOp $false
+    if ($r -eq 'too shallow') { Write-Host ('  FAIL  {0,-30} -> too shallow' -f $p) -ForegroundColor Red; $fail++ }
+    else {
+        if (-not $r) { $r = 'ALLOWED' }
+        Write-Host ('  OK    {0,-30} -> {1}' -f $p, $r) -ForegroundColor Green
+    }
+}
+
+$md = @($rules | Where-Object { $_.id -eq 'os-memorydmp' } | Select-Object -First 1)
+if ($md.Count -eq 0 -or $md[0].type -ne 'delete' -or -not ([string]$md[0].path).EndsWith('MEMORY.DMP')) {
+    Write-Host '  FAIL  os-memorydmp rule is not a direct file delete' -ForegroundColor Red; $fail++
+} else {
+    Write-Host ('  OK    os-memorydmp -> ' + $md[0].type + ' ' + $md[0].path) -ForegroundColor Green
+}
+$wx = @($rules | Where-Object { $_.id -eq 'sys-winsxs-temp' })
+if ($wx.Count -gt 0) { Write-Host '  FAIL  sys-winsxs-temp rule is still present' -ForegroundColor Red; $fail++ }
+else { Write-Host '  OK    sys-winsxs-temp rule removed' -ForegroundColor Green }
 if ($fail -gt 0) { Write-Host ('FAILED: ' + $fail + ' check(s)') -ForegroundColor Red; exit 4 }
 
 Write-Host ''

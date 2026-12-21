@@ -98,11 +98,24 @@ function Test-CleanTargetSafe {
     }
     $low = $full.TrimEnd('\').ToLowerInvariant()
     if ($script:CleanProtected -contains $low) { return 'protected system path' }
+    $protectedTrees = @(
+        'c:\windows\installer', 'c:\windows\winsxs', 'c:\windows\system32',
+        'c:\windows\syswow64', 'c:\windows\systemapps', 'c:\windows\servicing',
+        'c:\windows\assembly', 'c:\windows\fonts', 'c:\program files\windowsapps',
+        'c:\$recycle.bin', 'c:\windows.old', 'c:\programdata\riot games\metadata'
+    )
+    foreach ($pt in $protectedTrees) {
+        if ($low -eq $pt -or $low.StartsWith($pt + '\')) { return 'protected system path' }
+    }
     if (-not $FileOp) {
         if ($script:CleanProtectedUser -contains $low) { return 'protected user path' }
     }
     $parts = @($full.Split('\') | Where-Object { $_ -ne '' })
-    if ($parts.Count -lt 3) { return 'too shallow' }
+    if ($parts.Count -lt 3) {
+        $topOk = $false
+        if ($parts.Count -eq 2 -and ($parts[1] -match '^(temp|nvidia|amd|intel|diskgenius_winpe)$')) { $topOk = $true }
+        if (-not $topOk) { return 'too shallow' }
+    }
     foreach ($p in $script:CleanProtected) { if ($p.StartsWith($low + '\')) { return 'ancestor of protected path' } }
     foreach ($p in $script:CleanProtectedUser) { if ($p.StartsWith($low + '\')) { return 'ancestor of protected path' } }
     if (-not $AllowJunction) {
@@ -720,7 +733,8 @@ function Move-CleanDirectory {
     if ($parent -and -not (Test-Path -LiteralPath $parent)) { $null = New-Item -ItemType Directory -Path $parent -Force }
     $dstHasContent = $false
     $dstFilesBefore = 0
-    if (Test-Path -LiteralPath $dst) {
+    $dstExisted = Test-Path -LiteralPath $dst
+    if ($dstExisted) {
         $probe = @(Get-ChildItem -LiteralPath $dst -Force -ErrorAction SilentlyContinue)
         if ($probe.Count -gt 0) {
             $dstHasContent = $true
@@ -732,16 +746,25 @@ function Move-CleanDirectory {
             }
         }
     }
-    if ($dstHasContent) {
-        # keep the newer copy of any file present on both sides; cache files are regenerable
-        $null = & robocopy $copyFrom $dst /E /XO /COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP
-    } else {
-        $null = & robocopy $copyFrom $dst /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP
+    $rc = -1
+    try {
+        if ($dstHasContent) {
+            # keep the newer copy of any file present on both sides; cache files are regenerable
+            $null = & "$env:WINDIR\System32\robocopy.exe" $copyFrom $dst /E /XO /COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP
+        } else {
+            $null = & "$env:WINDIR\System32\robocopy.exe" $copyFrom $dst /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP
+        }
+        $rc = [int]$LASTEXITCODE
+    } catch { $rc = -1 }
+    if ($rc -lt 0) {
+        if (-not $dstExisted) { Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue }
+        $r.Status = 'failed'; $r.Message = 'could not start robocopy or it did not finish'; return $r
     }
-    $rc = [int]$LASTEXITCODE
     if ($rc -ge 8) {
-        Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue
-        $r.Status = 'failed'; $r.Message = ('copy failed (robocopy ' + $rc + ') - files are in use'); return $r
+        if (-not $dstExisted) { Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue }
+        $tail = ''
+        if ($dstHasContent) { $tail = '; existing target was left in place' }
+        $r.Status = 'failed'; $r.Message = ('copy failed (robocopy ' + $rc + ') - files are in use' + $tail); return $r
     }
 
     if ($dstHasContent) {
@@ -766,7 +789,7 @@ function Move-CleanDirectory {
         $dstMB = [math]::Round((Get-CleanBytes $dst) / 1MB, 1)
         $tol = [math]::Max(2.0, $srcMB * 0.02)
         if ([math]::Abs($srcMB - $dstMB) -gt $tol) {
-            Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue
+            if (-not $dstExisted) { Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue }
             $r.Status = 'failed'; $r.Message = ('copy incomplete (' + $srcMB + ' vs ' + $dstMB + ' MB)'); return $r
         }
     }
@@ -801,11 +824,11 @@ function Move-CleanDirectory {
         return $r
     }
 
-    $bak = $src + '.bak'
-    if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Recurse -Force -ErrorAction SilentlyContinue }
+    $bakName = $leaf + '.bak-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+    $bak = Join-Path (Split-Path -Parent $src) $bakName
     $renamed = $false
     for ($i = 0; $i -lt 30; $i++) {
-        try { Rename-Item -LiteralPath $src -NewName ($leaf + '.bak') -ErrorAction Stop; $renamed = $true; break } catch { Start-Sleep -Milliseconds 20 }
+        try { Rename-Item -LiteralPath $src -NewName $bakName -ErrorAction Stop; $renamed = $true; break } catch { Start-Sleep -Milliseconds 20 }
     }
     if (-not $renamed) {
         $r.Status = 'failed'; $r.Message = 'folder is in use - close the app (or games/driver panel), then retry'; return $r
@@ -813,8 +836,11 @@ function Move-CleanDirectory {
     try {
         $null = New-Item -ItemType Junction -Path $src -Target $dst -ErrorAction Stop
     } catch {
-        Rename-Item -LiteralPath $bak -NewName $leaf -ErrorAction SilentlyContinue
-        $r.Status = 'failed'; $r.Message = ('junction failed: ' + $_.Exception.Message); return $r
+        $restored = $false
+        try { Rename-Item -LiteralPath $bak -NewName $leaf -ErrorAction Stop; $restored = $true } catch { }
+        $suffix = ''
+        if (-not $restored) { $suffix = '; original folder left at ' + $bak }
+        $r.Status = 'failed'; $r.Message = ('junction failed: ' + $_.Exception.Message + $suffix); return $r
     }
     $probeFile = Join-Path $src '.cleanc-probe'
     $ok = $false
@@ -825,8 +851,11 @@ function Move-CleanDirectory {
     Remove-Item -LiteralPath $probeFile -Force -ErrorAction SilentlyContinue
     if (-not $ok) {
         try { [System.IO.Directory]::Delete($src, $false) } catch { }
-        Rename-Item -LiteralPath $bak -NewName $leaf -ErrorAction SilentlyContinue
-        $r.Status = 'failed'; $r.Message = 'junction is not writable'; return $r
+        $putBack = $false
+        try { Rename-Item -LiteralPath $bak -NewName $leaf -ErrorAction Stop; $putBack = $true } catch { }
+        $suffix = ''
+        if (-not $putBack) { $suffix = '; original folder left at ' + $bak }
+        $r.Status = 'failed'; $r.Message = ('junction is not writable' + $suffix); return $r
     }
     Remove-Item -LiteralPath $bak -Recurse -Force -ErrorAction SilentlyContinue
     $extra = ''

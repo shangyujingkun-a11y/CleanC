@@ -174,10 +174,8 @@
     {
       "id": "os-memorydmp",
       "category": "system",
-      "type": "files",
-      "path": "%WINDIR%",
-      "filter": "MEMORY.DMP",
-      "recurse": false,
+      "type": "delete",
+      "path": "%WINDIR%\\MEMORY.DMP",
       "desc": "系统内存转储文件 (MEMORY.DMP)",
       "risk": "safe",
       "enabled": true,
@@ -1161,16 +1159,6 @@
       "type": "clear",
       "path": "%PROGRAMDATA%\\Microsoft\\Windows Defender\\Scans\\History\\Store",
       "desc": "Defender 扫描历史",
-      "risk": "notice",
-      "enabled": true,
-      "defaultCheck": false
-    },
-    {
-      "id": "sys-winsxs-temp",
-      "category": "maintenance",
-      "type": "clear",
-      "path": "%WINDIR%\\WinSxS\\Temp",
-      "desc": "WinSxS 临时文件",
       "risk": "notice",
       "enabled": true,
       "defaultCheck": false

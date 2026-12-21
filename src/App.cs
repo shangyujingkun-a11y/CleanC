@@ -921,6 +921,12 @@ namespace CleanC
             }
             int rows = 0;
             try { if (Clean != null) rows = Clean.RowCount; } catch { }
+            string guardReason = Engine.TestTargetSafe(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32\\drivers"), false, false, false);
+            if (guardReason != "protected system path")
+            {
+                ok = false;
+                LogStart("selftest guard failed: " + (guardReason ?? "allowed"));
+            }
             string res;
             if (ok && MissingUiKeys.Count == 0)
             {

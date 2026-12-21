@@ -712,6 +712,16 @@ namespace CleanC
             appMigratedCache.Clear();
             ResetAppIcons();
             RebuildAppsList();
+            SoftwareApp still = null;
+            if (appCurrent != null)
+            {
+                string curKey = appCurrent.Id ?? "";
+                foreach (SoftwareApp cand in appsList)
+                {
+                    if (string.Equals(cand.Id ?? "", curKey, StringComparison.OrdinalIgnoreCase)) { still = cand; break; }
+                }
+            }
+            UpdateAppDetail(still);
         }
 
         // ---------------------------------------------------------------- detail
@@ -1060,6 +1070,8 @@ namespace CleanC
                 File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true));
             }
             catch { }
+            appMigratedCache.Clear();
+            if (chkAppMigOnly.Checked) RebuildAppsList();
             UpdateAppDetail(app);
             a.UpdateHeaderInfo();
             string summary = string.Format(a.T("apps.migrateDone"), moved, failed);

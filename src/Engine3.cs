@@ -128,7 +128,10 @@ namespace CleanC
                     string outp = RunCapture("powershell.exe",
                         "-NoProfile -NonInteractive -Command \"@(Get-AppxPackage -Name '" + pkg + "').Count\"", 20000, out rc);
                     string t = (outp ?? "").Trim();
-                    return t.Length > 0 && t != "0";
+                    if (rc != 0 || t.Length == 0) return true;
+                    int cnt;
+                    if (!int.TryParse(t, out cnt)) return true;
+                    return cnt > 0;
                 }
                 if (string.IsNullOrEmpty(app.RegistryKeyPath)) return false;
                 RegistryKey root = app.RegistryHive == "HKCU" ? Registry.CurrentUser : Registry.LocalMachine;
@@ -157,7 +160,12 @@ namespace CleanC
                 {
                     if (p.Id == me) continue;
                     string nm = (p.ProcessName ?? "").ToLowerInvariant();
-                    if (nm.StartsWith("_iu") || nm.StartsWith("au_") || nm.Contains("unins") || nm == "msiexec") busy = true;
+                    if (nm.StartsWith("_iu") || nm.StartsWith("au_") || nm.Contains("unins")) busy = true;
+                    else if (nm == "msiexec")
+                    {
+                        // The Windows Installer service process can outlive the UI; only wait while it has a window.
+                        try { if (p.MainWindowHandle != IntPtr.Zero) busy = true; } catch { }
+                    }
                     if (!busy && loc.Length > 2)
                     {
                         try
@@ -244,6 +252,21 @@ namespace CleanC
             }
         }
 
+        private static void AddRawCandidateExpanded(List<RawCandidate> raw, HashSet<string> seen, string path, string note, bool allowLink)
+        {
+            string ex = "";
+            try { ex = Environment.ExpandEnvironmentVariables((path ?? "").Trim().Trim('"')); } catch { ex = (path ?? "").Trim().Trim('"'); }
+            if (string.IsNullOrEmpty(ex)) return;
+            if (ex.IndexOf('*') >= 0 || ex.IndexOf('?') >= 0)
+            {
+                List<string> dirs = ExpandDirWildcard(ex);
+                if (dirs == null) return;
+                foreach (string dir in dirs) AddRawCandidate(raw, seen, dir, note, allowLink);
+                return;
+            }
+            AddRawCandidate(raw, seen, ex, note, allowLink);
+        }
+
         /// <summary>Find leftover folders/files and duplicate uninstall registry entries for an app.</summary>
         public static List<LeftoverItem> ScanLeftovers(SoftwareApp app)
         {
@@ -269,9 +292,9 @@ namespace CleanC
                 {
                     var ed = o as Dictionary<string, object>;
                     if (ed == null) continue;
-                    AddRawCandidate(raw, seen, Json.Str(ed, "path", ""), "profile", true);
+                    AddRawCandidateExpanded(raw, seen, Json.Str(ed, "path", ""), "profile", true);
                     foreach (string ep in Json.StrList(ed, "paths"))
-                        AddRawCandidate(raw, seen, ep, "profile", true);
+                        AddRawCandidateExpanded(raw, seen, ep, "profile", true);
                 }
             }
             else

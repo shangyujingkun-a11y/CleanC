@@ -23,6 +23,17 @@ namespace CleanC
             "c:\\programdata\\riot games\\riotclientinstalls.json"
         };
 
+        // Whole trees that must never be touched, even their descendants.
+        private static readonly string[] ProtectedTrees = new string[] {
+            "c:\\windows\\installer", "c:\\windows\\winsxs", "c:\\windows\\system32",
+            "c:\\windows\\syswow64", "c:\\windows\\systemapps", "c:\\windows\\servicing",
+            "c:\\windows\\assembly", "c:\\windows\\fonts", "c:\\program files\\windowsapps",
+            "c:\\$recycle.bin", "c:\\windows.old", "c:\\programdata\\riot games\\metadata"
+        };
+
+        // Top-level directories that are safe to clean (clear keeps the folder itself).
+        private static readonly Regex SafeTopLevelDir = new Regex(@"^(temp|nvidia|amd|intel|diskgenius_winpe)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static string[] protectedUser = null;
 
         private static string[] ProtectedUser()
@@ -207,9 +218,17 @@ namespace CleanC
             {
                 foreach (string p in ProtectedUser()) { if (p == low) return "protected user path"; }
             }
+            foreach (string p in ProtectedTrees)
+            {
+                if (low == p || low.StartsWith(p + "\\", StringComparison.Ordinal)) return "protected system path";
+            }
             var parts = new List<string>();
             foreach (string seg in full.Split('\\')) { if (seg.Length > 0) parts.Add(seg); }
-            if (parts.Count < 3) return "too shallow";
+            if (parts.Count < 3)
+            {
+                bool allowedTop = parts.Count == 2 && SafeTopLevelDir.IsMatch(parts[1]);
+                if (!allowedTop) return "too shallow";
+            }
             foreach (string p in Protected) { if (p.StartsWith(low + "\\")) return "ancestor of protected path"; }
             foreach (string p in ProtectedUser()) { if (p.StartsWith(low + "\\")) return "ancestor of protected path"; }
             if (!allowJunction)
@@ -1051,9 +1070,10 @@ namespace CleanC
             try { parent = Path.GetDirectoryName(dst); } catch { }
             if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) { try { Directory.CreateDirectory(parent); } catch { } }
 
+            bool dstExisted = Directory.Exists(dst);
             bool dstHasContent = false;
             int dstFilesBefore = 0;
-            if (Directory.Exists(dst))
+            if (dstExisted)
             {
                 int probe = 0;
                 try { probe = Directory.GetFileSystemEntries(dst).Length; } catch { }
@@ -1072,11 +1092,17 @@ namespace CleanC
             string rcArgs = "\"" + copyFrom + "\" \"" + dst + "\" /E " + (dstHasContent ? "/XO " : "") + "/COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP";
             int rc;
             RunCapture("robocopy.exe", rcArgs, 1800000, out rc);
-            if (rc < 0) { rc = 0; } // could not start: treat as success? be conservative below
+            if (rc < 0)
+            {
+                if (!dstExisted) RemoveTree(dst, false);
+                r.Status = "failed"; r.Message = "could not start robocopy or it did not finish"; return r;
+            }
             if (rc >= 8)
             {
-                RemoveTree(dst, false);
-                r.Status = "failed"; r.Message = "copy failed (robocopy " + rc + ") - files are in use"; return r;
+                if (!dstExisted) RemoveTree(dst, false);
+                r.Status = "failed";
+                r.Message = "copy failed (robocopy " + rc + ") - files are in use" + (dstHasContent ? "; existing target was left in place" : "");
+                return r;
             }
 
             if (dstHasContent)
@@ -1106,7 +1132,7 @@ namespace CleanC
                 double tol = Math.Max(2.0, srcMB * 0.02);
                 if (Math.Abs(srcMB - dstMB) > tol)
                 {
-                    RemoveTree(dst, false);
+                    if (!dstExisted) RemoveTree(dst, false);
                     r.Status = "failed"; r.Message = "copy incomplete (" + srcMB + " vs " + dstMB + " MB)"; return r;
                 }
             }
@@ -1144,8 +1170,7 @@ namespace CleanC
                 return r;
             }
 
-            string bak = src + ".bak";
-            if (PathExists(bak)) RemoveTree(bak, false);
+            string bak = src + ".bak-" + Guid.NewGuid().ToString("N").Substring(0, 8);
             bool renamed = false;
             for (int i = 0; i < 30; i++)
             {
@@ -1158,8 +1183,11 @@ namespace CleanC
             }
             if (!Native.CreateJunction(src, dst))
             {
-                try { Directory.Move(bak, src); } catch { }
-                r.Status = "failed"; r.Message = "junction failed: could not create junction"; return r;
+                bool restored = false;
+                try { Directory.Move(bak, src); restored = true; } catch { }
+                r.Status = "failed";
+                r.Message = "junction failed: could not create junction" + (restored ? "" : "; original folder left at " + bak);
+                return r;
             }
             bool probeOk = false;
             string probeFile = Path.Combine(src, ".cleanc-probe");
@@ -1172,9 +1200,12 @@ namespace CleanC
             try { File.Delete(probeFile); } catch { }
             if (!probeOk)
             {
+                bool putBack = false;
                 try { Directory.Delete(src, false); } catch { }
-                try { Directory.Move(bak, src); } catch { }
-                r.Status = "failed"; r.Message = "junction is not writable"; return r;
+                try { Directory.Move(bak, src); putBack = true; } catch { }
+                r.Status = "failed";
+                r.Message = "junction is not writable" + (putBack ? "" : "; original folder left at " + bak);
+                return r;
             }
             RemoveTree(bak, false);
             string extra2 = "";

@@ -4,7 +4,7 @@
 
 | 页面 | 作用 |
 | --- | --- |
-| **垃圾清理** | 通用规则目录：127 条规则、9 个类别；按「安全 / 注意 / 谨慎」标注风险，默认只勾选安全项；支持搜索、按类别勾选、扫描体积、清理。 |
+| **垃圾清理** | 通用规则目录：126 条规则、9 个类别；按「安全 / 注意 / 谨慎」标注风险，默认只勾选安全项；支持搜索、按类别勾选、扫描体积、清理。 |
 | **着色器缓存** | 独立板块：驱动着色器缓存（NVIDIA / AMD / Intel / D3DSCache）与游戏缓存。支持**清理**与**迁移**（复制 → 校验 → 改名 → 建 junction → 走一遍验证 → 删副本，任一步失败回滚）。 |
 | **软件与数据** | 识别本机已安装软件（卸载注册表 + 可选商店应用），列表与详情显示程序图标（注册表 `DisplayIcon` → 安装目录主程序 → 系统图标兜底）；匹配 `profiles.json` 中的软件档案。详情分「缓存清理 / 数据迁移」两个标签，工具栏可勾选「只看已迁移」筛选出数据目录已是 junction 的软件。支持像 Geek Uninstaller 一样卸载：调用软件自带卸载程序，等待卸载进程结束后扫描残留目录/文件/重复卸载项，由你勾选后再清理（文件移入回收站，注册表项先备份到 `backups\` 再删除）。与垃圾清理页重复的通用缓存已在档案中用 `chromiumSkip` / 去除重复项处理，不会在两个页面重复清理。没有档案的软件走通用推断（按名称匹配 AppData/Documents 目录）。 |
 | **其他盘清理** | 选择非系统盘：查看顶层文件夹及大小；把 `category = otherdrive` 的通用规则模板（`@DRIVE@` 占位符）套用到所选盘。 |
@@ -61,7 +61,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
 | --- | --- |
 | `src\*.cs` | **GUI 源码**（C# 5 / WinForms，用系统自带的 .NET Framework `csc.exe` 编译）：`Program.cs` 入口与自检、`App.cs` 主窗体（顶栏 / 侧边导航 / 状态栏 / 主题引擎 / 设置）、`PageClean.cs` `PageShader.cs` `PageApps.cs` `PageDrives.cs` `PageSettings.cs` 五个页面、`Engine1.cs` + `Engine2.cs` + `Engine3.cs` 清理引擎（规则加载 / 安全校验 / 测量 / 清理 / 迁移 / 着色器 / 档案 / 已装软件 / 驱动器 / 卸载与残留清理）、`LeftoverDialog.cs` 卸载残留勾选对话框、`Model.cs` 数据类、`Json.cs` JSON 解析与写入、`Native.cs` Win32 互操作。编译进 `dist\CleanC.exe`。 |
 | `CleanCEngine.ps1` | 命令行 `CleanC.ps1` 使用的共享库（点源使用）：规则加载/校验、测量、清理、回收站/DISM/事件日志/还原点、目录迁移、着色器项、软件档案、软件识别、其他盘展开。GUI 用 `src\` 里的 C# 移植版，不再加载本文件。 |
-| `rules.default.json` | 通用规则表（schema 2）：127 条，9 类别。 |
+| `rules.default.json` | 通用规则表（schema 2）：126 条，9 类别。 |
 | `rules.local.json` | 本机专属规则（同格式，同 id 覆盖默认规则）。 |
 | `profiles.json` | 软件档案（schema 1）：36 个软件（Chrome/Edge/Firefox/Steam/Epic/Battle.net/Ubisoft/EA 等）。 |
 | `shaders.json` | 着色器缓存项（schema 1）：20 项，14 项可迁移。 |
