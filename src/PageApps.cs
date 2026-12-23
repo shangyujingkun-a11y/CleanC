@@ -496,16 +496,6 @@ namespace CleanC
 
         // ---------------------------------------------------------------- app list
 
-        private bool GetAppSteamGameFlag(SoftwareApp app)
-        {
-            string hay = Engine.GetAppHaystack(app);
-            if (hay.Contains("\\steam\\steam\\games\\")) return true;
-            if (hay.Contains("steamapps\\common")) return true;
-            if (hay.Contains("steamapps\\downloading")) return true;
-            if (hay.Contains("steamapps\\workshop")) return true;
-            return false;
-        }
-
         private string AppIconKey(SoftwareApp app)
         {
             if (app == null) return "";
@@ -725,11 +715,7 @@ namespace CleanC
             foreach (SoftwareApp app in apps)
             {
                 if (app == null) continue;
-                if (app.Profile == null && !string.Equals(app.Source, "store", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (GetAppSteamGameFlag(app)) continue;
-                }
-                if (string.Equals(app.Source, "detect", StringComparison.OrdinalIgnoreCase)) continue;
+                if (Engine.IsSteamGameApp(app)) continue;
                 outList.Add(app);
             }
             appsList = outList.OrderBy(x => (x.Name ?? "").ToLowerInvariant()).ToList();
@@ -825,7 +811,7 @@ namespace CleanC
             AppState st = GetAppRulesFor(app);
             InstallMigrationInfo insMig = new InstallMigrationInfo();
             try { insMig = Engine.GetInstallMigrationInfo(app); } catch { }
-            int migShowCount = st.Migrate.Count + (insMig.IsMigrated ? 1 : 0);
+            int migShowCount = st.Migrate.Count + ((insMig.IsMigrated || insMig.CanMigrate) ? 1 : 0);
             btnTabClean.Text = string.Format(a.T("apps.tabClean"), st.Rules.Count);
             btnTabMigrate.Text = string.Format(a.T("apps.tabMigrate"), migShowCount);
             List<string> notes = new List<string>();
@@ -847,7 +833,7 @@ namespace CleanC
                 notes.Add(a.T("apps.noteProfile"));
             }
             if (st.Rules.Count == 0) notes.Add(a.T("apps.noteNoClean"));
-            if (st.Migrate.Count == 0) notes.Add(a.T("apps.noteNoMigrate"));
+            if (st.Migrate.Count == 0 && !insMig.IsMigrated && !insMig.CanMigrate) notes.Add(a.T("apps.noteNoMigrate"));
             if (insMig.IsMigrated)
             {
                 if (insMig.IsLink)
@@ -860,6 +846,10 @@ namespace CleanC
                     notes.Add(string.Format(a.T("apps.noteInstallOther"), insMig.Source));
                     notes.Add(a.T("apps.noteInstallReadOnly"));
                 }
+            }
+            else if (insMig.CanMigrate)
+            {
+                notes.Add(a.T("apps.noteInstallLocal"));
             }
             notes.Add("");
             notes.Add(a.T("apps.noteJunction"));
@@ -879,11 +869,13 @@ namespace CleanC
                 appRuleChecked[r.Id ?? ""] = false;
             }
             bool anyMigLink = false;
-            if (insMig.IsMigrated)
+            if (insMig.IsMigrated || insMig.CanMigrate)
             {
                 ListViewItem irow = new ListViewItem(a.T("apps.migInstallDir"));
-                string detail = insMig.IsLink ? (insMig.Source + " -> " + insMig.Target) : insMig.Source;
-                if (insMig.IsLink && !string.IsNullOrEmpty(insMig.Source))
+                string detail = insMig.Source ?? "";
+                if (insMig.IsLink && !string.IsNullOrEmpty(insMig.Target)) detail = (insMig.Source ?? "") + " -> " + insMig.Target;
+                bool selectable = (insMig.IsLink || insMig.CanMigrate) && !string.IsNullOrEmpty(insMig.Source);
+                if (selectable)
                 {
                     MigrateItem im = new MigrateItem();
                     im.Path = insMig.Source;
@@ -892,14 +884,17 @@ namespace CleanC
                     appInstallLinkItem = im;
                     irow.Tag = im;
                     appMigChecked[im.Path ?? ""] = false;
-                    anyMigLink = true;
+                    if (insMig.IsLink) anyMigLink = true;
                 }
                 else
                 {
                     irow.Tag = null;
                 }
                 irow.SubItems.Add(detail);
-                irow.SubItems.Add(insMig.IsLink ? a.T("apps.migLink") : a.T("apps.migOtherDrive"));
+                string stateTxt = a.T("apps.migLocal");
+                if (insMig.IsLink) stateTxt = a.T("apps.migLink");
+                else if (insMig.IsMigrated) stateTxt = a.T("apps.migOtherDrive");
+                irow.SubItems.Add(stateTxt);
                 irow.ToolTipText = detail;
                 appMigList.ShowItemToolTips = true;
                 appMigList.Items.Add(irow);
@@ -933,7 +928,7 @@ namespace CleanC
             if (anyMigLink) notes.Add(a.T("apps.noteUndo"));
             btnAppScan.Enabled = st.Rules.Count > 0;
             btnAppClean.Enabled = st.Rules.Count > 0;
-            btnAppMigrate.Enabled = st.Migrate.Count > 0;
+            btnAppMigrate.Enabled = st.Migrate.Count > 0 || (insMig.CanMigrate && !string.IsNullOrEmpty(insMig.Source));
             btnAppMigrateUndo.Enabled = anyMigLink;
             txtAppNote.Text = string.Join("\r\n", notes.ToArray());
         }
@@ -1085,18 +1080,35 @@ namespace CleanC
             if (app == null) return;
             AppState st = GetAppRulesFor(app);
             List<MigrateItem> sel = new List<MigrateItem>();
+            HashSet<string> selPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (st.Migrate != null)
             {
                 foreach (MigrateItem m in st.Migrate)
                 {
                     bool chk = false;
                     appMigChecked.TryGetValue(m.Path ?? "", out chk);
-                    if (chk) sel.Add(m);
+                    if (!chk) continue;
+                    if (string.IsNullOrEmpty(m.Path) || !selPaths.Add(m.Path)) continue;
+                    sel.Add(m);
+                }
+            }
+            bool installLinkChecked = false;
+            if (appInstallLinkItem != null)
+            {
+                bool chk = false;
+                appMigChecked.TryGetValue(appInstallLinkItem.Path ?? "", out chk);
+                if (chk)
+                {
+                    bool isLink = false;
+                    try { isLink = !string.IsNullOrEmpty(appInstallLinkItem.Path) && Engine.PathExists(appInstallLinkItem.Path) && Native.IsReparse(appInstallLinkItem.Path); }
+                    catch { }
+                    if (isLink) installLinkChecked = true;
+                    else if (!string.IsNullOrEmpty(appInstallLinkItem.Path) && selPaths.Add(appInstallLinkItem.Path)) sel.Add(appInstallLinkItem);
                 }
             }
             if (sel.Count == 0)
             {
-                a.ShowMsg(a.T("apps.migNoneSelected"), "info");
+                a.ShowMsg(a.T(installLinkChecked ? "apps.migInstallAlreadyLink" : "apps.migNoneSelected"), "info");
                 return;
             }
             string root = SelectAppMigrateRoot("");
@@ -1164,6 +1176,7 @@ namespace CleanC
             if (app == null) return;
             AppState st = GetAppRulesFor(app);
             List<MigrateItem> links = new List<MigrateItem>();
+            HashSet<string> linkPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int checkedLocal = 0;
             if (st.Migrate != null)
             {
@@ -1175,8 +1188,8 @@ namespace CleanC
                     bool isLink = false;
                     try { isLink = !string.IsNullOrEmpty(m.Path) && Engine.PathExists(m.Path) && Native.IsReparse(m.Path); }
                     catch { }
-                    if (isLink) links.Add(m);
-                    else checkedLocal++;
+                    if (isLink && linkPaths.Add(m.Path)) links.Add(m);
+                    else if (!isLink) checkedLocal++;
                 }
             }
             if (appInstallLinkItem != null)
@@ -1188,8 +1201,8 @@ namespace CleanC
                     bool isLink = false;
                     try { isLink = !string.IsNullOrEmpty(appInstallLinkItem.Path) && Engine.PathExists(appInstallLinkItem.Path) && Native.IsReparse(appInstallLinkItem.Path); }
                     catch { }
-                    if (isLink) links.Add(appInstallLinkItem);
-                    else checkedLocal++;
+                    if (isLink && linkPaths.Add(appInstallLinkItem.Path)) links.Add(appInstallLinkItem);
+                    else if (!isLink) checkedLocal++;
                 }
             }
             if (links.Count == 0)

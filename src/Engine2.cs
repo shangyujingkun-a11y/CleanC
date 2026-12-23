@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
@@ -348,11 +349,50 @@ namespace CleanC
             return res;
         }
 
+        private static string WildcardBaseDir(string pattern)
+        {
+            if (string.IsNullOrEmpty(pattern)) return "";
+            try
+            {
+                string root = Path.GetPathRoot(pattern) ?? "";
+                if (root.Length == 0) return "";
+                string rest = pattern.Substring(root.Length);
+                string[] segs = rest.Split(new char[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+                var keep = new List<string>();
+                foreach (string seg in segs)
+                {
+                    if (seg.IndexOf('*') >= 0 || seg.IndexOf('?') >= 0) break;
+                    keep.Add(seg);
+                }
+                if (keep.Count == 0) return "";
+                return (root.TrimEnd('\\') + "\\" + string.Join("\\", keep.ToArray())).TrimEnd('\\');
+            }
+            catch { return ""; }
+        }
+
+        private static string UniqueMigrateName(string first, string second, HashSet<string> used)
+        {
+            string nm = first ?? "";
+            if (nm.Length > 0 && used.Add(nm)) return nm;
+            nm = second ?? "";
+            if (nm.Length > 0 && used.Add(nm)) return nm;
+            string stem = (first ?? (second ?? "data")).Length > 0 ? (first ?? second) : "data";
+            for (int i = 2; i < 100; i++)
+            {
+                string cand = stem + "-" + i;
+                if (used.Add(cand)) return cand;
+            }
+            string fallback = stem + "-" + Guid.NewGuid().ToString("N").Substring(0, 6);
+            used.Add(fallback);
+            return fallback;
+        }
+
         public static List<MigrateItem> ProfileMigrateList(Profile profile)
         {
             var res = new List<MigrateItem>();
             if (profile == null) return res;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (object mo in Json.Arr(profile.Raw, "migrate"))
             {
                 var m = mo as Dictionary<string, object>;
@@ -364,18 +404,29 @@ namespace CleanC
                 string nm = Json.HasKey(m, "name") ? Json.Str(m, "name", "") : "";
                 string mid = Json.Str(m, "id", "");
                 if (string.IsNullOrEmpty(nm)) nm = profile.Id + "-" + mid;
+                if (usedNames.Contains(nm)) nm = UniqueMigrateName(nm, profile.Id + "-" + mid, usedNames);
+                else usedNames.Add(nm);
                 res.Add(new MigrateItem { Id = mid, Desc = Json.Str(m, "desc", ""), Path = p, Name = nm });
             }
             foreach (string root in profile.ChromiumRoots)
             {
                 if (string.IsNullOrEmpty(root)) continue;
-                if (root.IndexOf('*') >= 0 || root.IndexOf('?') >= 0) continue;
+                bool wild = root.IndexOf('*') >= 0 || root.IndexOf('?') >= 0;
                 string p = Environment.ExpandEnvironmentVariables(root);
+                if (wild)
+                {
+                    p = WildcardBaseDir(p);
+                    if (string.IsNullOrEmpty(p)) continue;
+                }
                 if (!seen.Add(p)) continue;
                 if (!PathExists(p)) continue;
                 string leaf = "";
                 try { leaf = Path.GetFileName(p.TrimEnd('\\')); } catch { }
-                res.Add(new MigrateItem { Id = "root", Desc = leaf, Path = p, Name = profile.Id + "-data" });
+                string leafSafe = Regex.Replace(leaf ?? "", @"[\\/:*?""<>|]", "-").Trim();
+                string name = wild
+                    ? UniqueMigrateName(profile.Id + "-" + leafSafe, profile.Id + "-data", usedNames)
+                    : UniqueMigrateName(profile.Id + "-data", profile.Id + "-" + leafSafe, usedNames);
+                res.Add(new MigrateItem { Id = "root", Desc = leaf, Path = p, Name = name });
             }
             return res;
         }
@@ -475,6 +526,35 @@ namespace CleanC
             return "";
         }
 
+        private static bool IsVersionLikeDir(string leaf)
+        {
+            if (string.IsNullOrEmpty(leaf)) return false;
+            return Regex.IsMatch(leaf, @"^v?\d+([._-]\d+)*$", RegexOptions.IgnoreCase)
+                || Regex.IsMatch(leaf, @"^version[-_ ]?\d", RegexOptions.IgnoreCase);
+        }
+
+        private static string RefineInstallHintDir(string full)
+        {
+            string p = full;
+            for (int i = 0; i < 3; i++)
+            {
+                string leaf = "";
+                try { leaf = Path.GetFileName(p.TrimEnd('\\')); } catch { break; }
+                if (string.IsNullOrEmpty(leaf)) break;
+                string low = leaf.ToLowerInvariant();
+                bool junk = low == "utility" || low == "utilities" || low == "bin" || low == "x86" || low == "x64"
+                    || low == "win32" || low == "win64" || low == "application" || low == "versions"
+                    || low == "uninstall" || low == "uninstaller" || IsVersionLikeDir(low);
+                if (!junk) break;
+                string parent = "";
+                try { parent = Path.GetDirectoryName(p); } catch { break; }
+                if (string.IsNullOrEmpty(parent) || parent.Length <= 3) break;
+                try { if (!Directory.Exists(parent)) break; } catch { break; }
+                p = parent;
+            }
+            return p;
+        }
+
         private static List<string> GetAppInstallDirHints(SoftwareApp app)
         {
             var res = new List<string>();
@@ -486,7 +566,7 @@ namespace CleanC
                 try
                 {
                     string loc = Environment.ExpandEnvironmentVariables(app.InstallLocation.Trim().Trim('"'));
-                    if (Directory.Exists(loc)) locDir = Path.GetFullPath(loc).TrimEnd('\\');
+                    if (Directory.Exists(loc)) locDir = RefineInstallHintDir(Path.GetFullPath(loc).TrimEnd('\\'));
                 }
                 catch { }
             }
@@ -504,10 +584,32 @@ namespace CleanC
             {
                 if (string.IsNullOrEmpty(d)) continue;
                 string full = d;
-                try { full = Path.GetFullPath(d).TrimEnd('\\'); } catch { }
+                try { full = RefineInstallHintDir(Path.GetFullPath(d).TrimEnd('\\')); } catch { }
                 if (seen.Add(full)) res.Add(full);
             }
             return res;
+        }
+
+        private static bool IsSafeInstallCandidate(string full, string winDir)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(full) || !Directory.Exists(full)) return false;
+                string norm = Path.GetFullPath(full).TrimEnd('\\');
+                string low = norm.ToLowerInvariant();
+                if (low.Length <= 3) return false;
+                if (!string.IsNullOrEmpty(winDir))
+                {
+                    string wl = winDir.TrimEnd('\\').ToLowerInvariant();
+                    if (low == wl || low.StartsWith(wl + "\\")) return false;
+                }
+                if (low.Contains("\\windowsapps\\") || low.Contains("\\systemapps\\")
+                    || low.Contains("\\package cache\\") || low.Contains("\\windows\\installer")
+                    || low.Contains("\\programdata\\microsoft\\")) return false;
+                if (TestTargetSafe(norm, true, false, false) != null) return false;
+                return true;
+            }
+            catch { return false; }
         }
 
         public static InstallMigrationInfo GetInstallMigrationInfo(SoftwareApp app)
@@ -516,8 +618,6 @@ namespace CleanC
             if (app == null) return info;
             List<string> hints = GetAppInstallDirHints(app);
             if (hints.Count == 0) return info;
-            info.Source = hints[0];
-            info.Target = hints[0];
             string winDir = "";
             string sysRoot = "";
             try
@@ -527,10 +627,11 @@ namespace CleanC
             }
             catch { }
             bool foundOther = false;
+            string localCandidate = "";
             foreach (string full in hints)
             {
                 string p = full;
-                while (!string.IsNullOrEmpty(p) && p.Length > 3)
+                for (int level = 0; level < 4 && !string.IsNullOrEmpty(p) && p.Length > 3; level++)
                 {
                     try
                     {
@@ -570,6 +671,21 @@ namespace CleanC
                     }
                     catch { }
                 }
+                if (localCandidate.Length == 0 && IsSafeInstallCandidate(full, winDir))
+                {
+                    localCandidate = Path.GetFullPath(full).TrimEnd('\\');
+                }
+            }
+            if (foundOther) return info;
+            if (localCandidate.Length > 0)
+            {
+                info.CanMigrate = true;
+                info.Source = localCandidate;
+                info.Target = localCandidate;
+            }
+            else if (!string.IsNullOrEmpty(info.Source))
+            {
+                info.Target = info.Source;
             }
             return info;
         }
@@ -595,9 +711,10 @@ namespace CleanC
             string[] keyPaths = new string[] {
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
                 @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
             };
-            RegistryKey[] roots = new RegistryKey[] { Registry.LocalMachine, Registry.LocalMachine, Registry.CurrentUser };
+            RegistryKey[] roots = new RegistryKey[] { Registry.LocalMachine, Registry.LocalMachine, Registry.CurrentUser, Registry.CurrentUser };
             for (int ki = 0; ki < keyPaths.Length; ki++)
             {
                 try
@@ -677,7 +794,7 @@ namespace CleanC
                                     app.QuietUninstallString = Json.ToStr(RegGet(p, "QuietUninstallString"));
                                     app.InstallDate = Json.ToStr(RegGet(p, "InstallDate"));
                                     app.SizeMB = sz; app.Source = "registry"; app.Profile = null;
-                                    app.RegistryHive = (ki == 2) ? "HKCU" : "HKLM";
+                                    app.RegistryHive = (ki >= 2) ? "HKCU" : "HKLM";
                                     app.RegistryKeyPath = keyPaths[ki] + "\\" + sub;
                                     res.Add(app);
                                 }
@@ -753,12 +870,29 @@ namespace CleanC
             return null;
         }
 
+        public static bool IsSteamGameApp(SoftwareApp app)
+        {
+            if (app == null) return false;
+            try
+            {
+                if (string.Equals(app.Source, "store", StringComparison.OrdinalIgnoreCase)) return false;
+                string hay = GetAppHaystack(app);
+                return hay.Contains("\\steam\\steam\\games\\") || hay.Contains("steamapps\\common")
+                    || hay.Contains("steamapps\\downloading") || hay.Contains("steamapps\\workshop")
+                    || hay.Contains("steam://uninstall/");
+            }
+            catch { return false; }
+        }
+
         public static List<SoftwareApp> GetSoftwareList(List<Profile> profiles, bool includeStore)
         {
-            List<SoftwareApp> apps = GetInstalledApps(includeStore);
+            List<SoftwareApp> installed = GetInstalledApps(includeStore);
+            List<SoftwareApp> apps = new List<SoftwareApp>();
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (SoftwareApp a in apps)
+            foreach (SoftwareApp a in installed)
             {
+                if (IsSteamGameApp(a)) continue;
+                apps.Add(a);
                 Profile p = FindProfile(a, profiles);
                 if (p != null)
                 {
@@ -789,6 +923,82 @@ namespace CleanC
             return apps;
         }
 
+        private static readonly string[] GenericStopTokens = new string[] {
+            "game", "games", "launcher", "client", "server", "service", "services", "driver", "drivers",
+            "runtime", "desktop", "windows", "microsoft", "visual", "redistributable", "framework",
+            "software", "installer", "install", "manager", "version", "edition", "setup", "update", "updater",
+            "tool", "tools", "utility", "utilities", "studio", "studios", "interactive", "entertainment",
+            "corporation", "corp", "ltd", "limited", "inc", "the", "and", "for", "with", "plus", "pro",
+            "premium", "free", "demo", "beta", "alpha", "cheat", "anti", "easy", "login", "engine",
+            "platform", "platforms", "official", "release", "online", "network", "mobile", "classic",
+            "remastered", "director", "cut", "definitive", "complete", "collection", "pack", "bundle",
+            "basic", "home", "personal", "professional", "ultimate", "advanced", "standard", "supporter",
+            "community", "steam", "epic", "local", "roaming", "programs", "programfiles",
+            "programfilesx86", "programdata", "users", "appdata", "documents", "commonfiles", "public",
+            "default", "allusers", "system", "system32", "syswow64", "temp", "tmp", "cache"
+        };
+
+        private static bool HasCjk(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            foreach (char c in s) { if (c >= 0x4e00 && c <= 0x9fff) return true; }
+            return false;
+        }
+
+        private static string NormKey(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder();
+            foreach (char c in s)
+            {
+                if (char.IsLetterOrDigit(c)) sb.Append(char.ToLowerInvariant(c));
+            }
+            return sb.ToString();
+        }
+
+        private static bool IsGenericStrongToken(string t)
+        {
+            if (string.IsNullOrEmpty(t)) return false;
+            if (HasCjk(t)) return t.Length >= 2;
+            if (t.Length < 4) return false;
+            if (Regex.IsMatch(t, @"^v?\d+([._-]\d+)*$")) return false;
+            if (!Regex.IsMatch(t, "[a-z]")) return false;
+            return Array.IndexOf(GenericStopTokens, t) < 0;
+        }
+
+        private static bool IsGenericStopWord(string t)
+        {
+            if (string.IsNullOrEmpty(t)) return true;
+            return Array.IndexOf(GenericStopTokens, t) >= 0;
+        }
+
+        private static bool GenericDirHit(string dnNorm, List<string> keys, List<string> tokens)
+        {
+            if (string.IsNullOrEmpty(dnNorm)) return false;
+            foreach (string k in keys)
+            {
+                if (k.Length < 4) continue;
+                if (dnNorm == k) return true;
+                if (k.Length >= 5 && (dnNorm.StartsWith(k) || dnNorm.EndsWith(k))) return true;
+                if (k.Length >= 6 && dnNorm.Contains(k)) return true;
+            }
+            foreach (string t in tokens)
+            {
+                if (HasCjk(t))
+                {
+                    if (dnNorm == t) return true;
+                    if (t.Length >= 3 && dnNorm.Contains(t)) return true;
+                    continue;
+                }
+                if (t.Length < 4) continue;
+                if (dnNorm == t) return true;
+                if (t.Length >= 5 && (dnNorm.StartsWith(t) || dnNorm.EndsWith(t))) return true;
+                if (t.Length >= 6 && dnNorm.Contains(t)) return true;
+                if (dnNorm.Length >= 5 && t.StartsWith(dnNorm)) return true;
+            }
+            return false;
+        }
+
         public static GenericInfo GetGenericAppInfo(SoftwareApp app)
         {
             var info = new GenericInfo();
@@ -799,47 +1009,78 @@ namespace CleanC
                 foreach (Match m in Regex.Matches(app.Name, @"[\p{L}\p{N}]+"))
                 {
                     string t = m.Value.ToLowerInvariant();
-                    if (t.Length < 2) continue;
-                    if (Regex.IsMatch(t, "^[a-z0-9]+$") && t.Length < 4) continue;
+                    if (!IsGenericStrongToken(t)) continue;
                     if (!tokens.Contains(t)) tokens.Add(t);
                 }
             }
             catch { }
-            if (tokens.Count == 0) return info;
+            var keys = new List<string>();
+            try
+            {
+                string appKey = NormKey(app.Name);
+                if (appKey.Length >= 4) keys.Add(appKey);
+                foreach (string h in GetAppInstallDirHints(app))
+                {
+                    string cur = h;
+                    for (int level = 0; level < 2 && !string.IsNullOrEmpty(cur); level++)
+                    {
+                        string leaf = "";
+                        try { leaf = Path.GetFileName(cur.TrimEnd('\\')); } catch { }
+                        string lk = NormKey(leaf);
+                        if (lk.Length >= 3 && !IsGenericStopWord(lk) && !keys.Contains(lk)) keys.Add(lk);
+                        string parent = "";
+                        try { parent = Path.GetDirectoryName(cur); } catch { break; }
+                        if (string.IsNullOrEmpty(parent) || parent.Length <= 3) break;
+                        string pleaf = "";
+                        try { pleaf = Path.GetFileName(parent.TrimEnd('\\')); } catch { }
+                        if (IsGenericStopWord(NormKey(pleaf))) break;
+                        cur = parent;
+                    }
+                }
+            }
+            catch { }
+            if (tokens.Count == 0 && keys.Count == 0) return info;
 
             string appData = Environment.GetEnvironmentVariable("APPDATA") ?? "";
             string localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "";
             string programData = Environment.GetEnvironmentVariable("PROGRAMDATA") ?? "";
             string userProfile = Environment.GetEnvironmentVariable("USERPROFILE") ?? "";
             string[] roots = new string[] { appData, localAppData, programData, Path.Combine(userProfile, "Documents") };
-            string[] skip = new string[] { "microsoft", "packages", "temp", "programs", "common files", "windows", "google", "mozilla", "nvidia", "amd", "intel", "steam", "epic games", "application data", "backup", "cache", "local", "roaming" };
+            string[] rootTags = new string[] { "roaming", "local", "programdata", "docs" };
+            string[] skip = new string[] { "microsoft", "packages", "temp", "programs", "common files", "windows", "google", "mozilla", "nvidia", "amd", "intel", "steam", "epic games", "application data", "backup", "cache", "local", "roaming", "tencent", "kingsoft" };
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string cacheRx = "^(cache|caches|code cache|gpucache|gpu_cache|shadercache|grshadercache|dawncache|cachestorage|service worker|crashpad|crashdumps|logs?|temp|tmp|mediasdk_log|htmlcache|webcache|filesystemcache)$";
             string pdLow = programData.ToLowerInvariant();
-            foreach (string root in roots)
+            string winDir = "";
+            try { winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows); } catch { }
+            for (int ri = 0; ri < roots.Length; ri++)
             {
+                string root = roots[ri];
                 if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
                 string[] children = null;
                 try { children = Directory.GetDirectories(root); } catch { }
                 if (children == null) continue;
                 foreach (string full in children)
                 {
-                    string dn = Path.GetFileName(full).ToLowerInvariant();
+                    string leaf = "";
+                    try { leaf = Path.GetFileName(full); } catch { }
+                    string dn = (leaf ?? "").ToLowerInvariant();
                     if (Array.IndexOf(skip, dn) >= 0) continue;
-                    try { if (Native.IsReparse(full)) continue; } catch { continue; }
-                    bool hit = false;
-                    foreach (string t in tokens)
-                    {
-                        if (dn.Contains(t)) { hit = true; break; }
-                        if (dn.Length >= 4 && t.Length >= 4 && t.Contains(dn)) { hit = true; break; }
-                    }
-                    if (!hit) continue;
+                    string dnNorm = NormKey(dn);
+                    if (!GenericDirHit(dnNorm, keys, tokens)) continue;
                     string fk = full.ToLowerInvariant();
                     if (!seen.Add(fk)) continue;
+                    bool dirIsLink = false;
+                    try { dirIsLink = Native.IsReparse(full); } catch { }
                     info.Dirs.Add(full);
                     bool isProgramData = (pdLow.Length > 0 && fk.StartsWith(pdLow));
-                    if (!isProgramData)
-                        info.MigrateDirs.Add(new MigrateItem { Id = "dir", Desc = Path.GetFileName(full), Path = full, Name = dn + "-data" });
+                    if (!isProgramData && IsSafeInstallCandidate(full, winDir))
+                    {
+                        string nm = UniqueMigrateName(dn + "-data", dn + "-" + rootTags[ri] + "-data", usedNames);
+                        info.MigrateDirs.Add(new MigrateItem { Id = "dir", Desc = leaf, Path = full, Name = nm });
+                    }
+                    if (dirIsLink) continue;
                     string[] kids = null;
                     try { kids = Directory.GetDirectories(full); } catch { }
                     if (kids == null) continue;

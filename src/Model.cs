@@ -135,6 +135,7 @@ namespace CleanC
         public bool IsMigrated = false;
         public bool IsLink = false;
         public bool OnOtherDrive = false;
+        public bool CanMigrate = false;
         public string Source = "";
         public string Target = "";
     }
