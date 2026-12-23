@@ -42,6 +42,18 @@ namespace CleanC
         public Label LblFree = null;
         public Label LblAdmin = null;
         public Label LblVer = null;
+        public LinkLabel LblUpdate = null;
+        public UpdateInfo LatestUpdate = null;
+        public bool UpdateChecking = false;
+        public bool UpdateChecked = false;
+        public string UpdateError = "";
+        public bool UpdateAvailable
+        {
+            get
+            {
+                return LatestUpdate != null && !string.IsNullOrEmpty(LatestUpdate.Tag) && UpdateChecker.IsNewer(LatestUpdate.Tag, VersionText);
+            }
+        }
         public Button BtnElevate = null;
         public StatusStrip Status = null;
         public ToolStripStatusLabel LblStatus = null;
@@ -189,6 +201,7 @@ namespace CleanC
             Settings["theme"] = "auto";
             Settings["includeStore"] = false;
             Settings["shaderTarget"] = "";
+            Settings["autoUpdateCheck"] = true;
             try
             {
                 if (!File.Exists(SetPath)) return;
@@ -198,6 +211,7 @@ namespace CleanC
                 if (s.ContainsKey("theme") && Json.ToStr(s["theme"]).Length > 0) Settings["theme"] = Json.ToStr(s["theme"]);
                 if (s.ContainsKey("includeStore") && Json.IsTrue(s, "includeStore")) Settings["includeStore"] = true;
                 if (s.ContainsKey("shaderTarget") && Json.ToStr(s["shaderTarget"]).Length > 0) Settings["shaderTarget"] = Json.ToStr(s["shaderTarget"]);
+                if (s.ContainsKey("autoUpdateCheck")) Settings["autoUpdateCheck"] = Json.IsTrue(s, "autoUpdateCheck");
             }
             catch { }
         }
@@ -211,7 +225,8 @@ namespace CleanC
                 sb.Append("    \"showDisabled\": " + (SettingBool("showDisabled") ? "true" : "false") + ",\r\n");
                 sb.Append("    \"theme\": " + Json.Quote(SettingStr("theme")) + ",\r\n");
                 sb.Append("    \"includeStore\": " + (SettingBool("includeStore") ? "true" : "false") + ",\r\n");
-                sb.Append("    \"shaderTarget\": " + Json.Quote(SettingStr("shaderTarget")) + "\r\n");
+                sb.Append("    \"shaderTarget\": " + Json.Quote(SettingStr("shaderTarget")) + ",\r\n");
+                sb.Append("    \"autoUpdateCheck\": " + (SettingBool("autoUpdateCheck") ? "true" : "false") + "\r\n");
                 sb.Append("}");
                 File.WriteAllText(SetPath, sb.ToString(), new UTF8Encoding(true));
             }
@@ -326,6 +341,11 @@ namespace CleanC
                 catch { }
                 BarFill = P("accent");
                 try { Bar.Invalidate(); } catch { }
+                if (LblUpdate != null)
+                {
+                    LblUpdate.LinkColor = dark ? Color.FromArgb(106, 180, 255) : Color.FromArgb(0, 103, 184);
+                    LblUpdate.ActiveLinkColor = dark ? Color.FromArgb(140, 200, 255) : Color.FromArgb(0, 120, 215);
+                }
                 if (PageName.Length > 0)
                 {
                     UpdateNavStyle();
@@ -573,6 +593,92 @@ namespace CleanC
             catch { }
         }
 
+        public void OpenReleasePage()
+        {
+            string url = (LatestUpdate != null && !string.IsNullOrEmpty(LatestUpdate.Url)) ? LatestUpdate.Url : UpdateChecker.ReleasesPage;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(url);
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch (Exception ex) { LogStart("open release page error: " + ex.Message); }
+        }
+
+        public void CheckForUpdates(bool manual)
+        {
+            if (UpdateChecking)
+            {
+                if (manual) ShowMsg(T("settings.updateChecking"), "info");
+                return;
+            }
+            UpdateChecking = true;
+            UpdateError = "";
+            LogStart("update check start manual=" + manual);
+            if (SettingsPage != null) SettingsPage.SyncUpdate();
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate(object state)
+            {
+                string ver = VersionText;
+                UpdateInfo info = UpdateChecker.FetchLatest(ver);
+                try
+                {
+                    if (Form == null || Form.IsDisposed || !Form.IsHandleCreated) return;
+                    Form.BeginInvoke((MethodInvoker)delegate
+                    {
+                        UpdateChecking = false;
+                        UpdateChecked = true;
+                        LatestUpdate = info;
+                        UpdateError = "";
+                        if (info == null) UpdateError = "network";
+                        else if (!string.IsNullOrEmpty(info.Error)) UpdateError = info.Error;
+                        LogStart("update check done latest=" + (info != null ? info.Tag : "") + " current=" + VersionText + " available=" + UpdateAvailable + " error=" + UpdateError);
+                        ApplyUpdateState(manual);
+                    });
+                }
+                catch { }
+            });
+        }
+
+        public void ApplyUpdateState(bool manual)
+        {
+            if (LblUpdate != null)
+            {
+                if (UpdateAvailable && LatestUpdate != null)
+                {
+                    LblUpdate.Text = string.Format(T("common.updateAvailable"), LatestUpdate.Tag);
+                    LblUpdate.Visible = true;
+                    try
+                    {
+                        LblUpdate.Links.Clear();
+                        LblUpdate.Links.Add(0, LblUpdate.Text.Length);
+                    }
+                    catch { }
+                }
+                else
+                {
+                    LblUpdate.Visible = false;
+                }
+            }
+            if (SettingsPage != null) SettingsPage.SyncUpdate();
+            if (manual)
+            {
+                if (!string.IsNullOrEmpty(UpdateError))
+                {
+                    string msg = UpdateError == "network" ? T("settings.updateErrorNetwork") : UpdateError;
+                    ShowMsg(string.Format(T("settings.updateError"), msg), "warn");
+                }
+                else if (UpdateAvailable && LatestUpdate != null)
+                {
+                    if (ShowAsk(string.Format(T("settings.updateFoundAsk"), LatestUpdate.Tag, VersionText), "info")) OpenReleasePage();
+                }
+                else
+                {
+                    string latest = LatestUpdate != null ? LatestUpdate.Tag : "";
+                    ShowMsg(string.Format(T("settings.updateLatestMsg"), VersionText, latest), "info");
+                }
+            }
+        }
+
         // ---------------------------------------------------------------- shell
 
         private void BuildShell()
@@ -724,6 +830,18 @@ namespace CleanC
             LblVer.Text = T("common.version") + " " + VersionText;
             Sidebar.Controls.Add(LblVer);
 
+            LblUpdate = new LinkLabel();
+            LblUpdate.Tag = "muted";
+            LblUpdate.Dock = DockStyle.Bottom;
+            LblUpdate.Height = 26;
+            LblUpdate.TextAlign = ContentAlignment.MiddleCenter;
+            LblUpdate.Visible = false;
+            LblUpdate.Font = new Font("Microsoft YaHei UI", 8.5f);
+            LblUpdate.LinkColor = Color.FromArgb(0, 103, 184);
+            LblUpdate.ActiveLinkColor = Color.FromArgb(0, 120, 215);
+            LblUpdate.LinkClicked += delegate { OpenReleasePage(); };
+            Sidebar.Controls.Add(LblUpdate);
+
             ContentHost = new Panel();
             ContentHost.Dock = DockStyle.Fill;
             Form.Controls.Clear();
@@ -738,6 +856,7 @@ namespace CleanC
                 LogStart("form shown");
                 UpdateHeaderInfo();
                 UpdateNavStyle();
+                if (!SelfTest && SettingBool("autoUpdateCheck")) CheckForUpdates(false);
                 try
                 {
                     if (IsBuiltExe)
@@ -783,6 +902,8 @@ namespace CleanC
                 navY += 46;
             }
             Sidebar.Controls.SetChildIndex(LblVer, 0);
+            if (LblUpdate != null) Sidebar.Controls.SetChildIndex(LblUpdate, 0);
+            Sidebar.Controls.SetChildIndex(LblVer, 1);
         }
 
         public void ShowPage(string name)

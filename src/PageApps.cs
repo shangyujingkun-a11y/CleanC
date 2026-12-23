@@ -43,6 +43,7 @@ namespace CleanC
         private Label lblMigCap = null;
         private ListView appMigList = null;
         private Button btnAppMigrate = null;
+        private Button btnAppMigrateUndo = null;
         private TextBox txtAppNote = null;
 
         private ImageList appIcons = null;
@@ -277,6 +278,13 @@ namespace CleanC
             btnAppMigrate.Enabled = false;
             detailApps.Controls.Add(btnAppMigrate);
 
+            btnAppMigrateUndo = new Button();
+            btnAppMigrateUndo.Text = a.T("apps.btnMigrateUndo");
+            btnAppMigrateUndo.Location = new Point(180, 404);
+            btnAppMigrateUndo.Size = new Size(160, 28);
+            btnAppMigrateUndo.Enabled = false;
+            detailApps.Controls.Add(btnAppMigrateUndo);
+
             txtAppNote = new TextBox();
             txtAppNote.Multiline = true;
             txtAppNote.ReadOnly = true;
@@ -321,6 +329,7 @@ namespace CleanC
             lblMigCap.Visible = migrate;
             appMigList.Visible = migrate;
             btnAppMigrate.Visible = migrate;
+            btnAppMigrateUndo.Visible = migrate;
             StyleTab(btnTabClean, !migrate);
             StyleTab(btnTabMigrate, migrate);
         }
@@ -457,6 +466,16 @@ namespace CleanC
             {
                 try { StartAppMigrate(); }
                 catch (Exception ex) { a.LogStart("app migrate error: " + ex.Message); }
+            };
+
+            btnAppMigrateUndo.Click += delegate(object sender, EventArgs e)
+            {
+                try { StartAppMigrateUndo(); }
+                catch (Exception ex)
+                {
+                    a.LogStart("app undo migrate error: " + ex.Message);
+                    a.ShowMsg(a.T("apps.undoFailed") + " " + ex.Message, "error");
+                }
             };
         }
 
@@ -780,6 +799,7 @@ namespace CleanC
                 btnAppScan.Enabled = false;
                 btnAppClean.Enabled = false;
                 btnAppMigrate.Enabled = false;
+                btnAppMigrateUndo.Enabled = false;
                 btnTabClean.Text = string.Format(a.T("apps.tabClean"), 0);
                 btnTabMigrate.Text = string.Format(a.T("apps.tabMigrate"), 0);
                 return;
@@ -860,6 +880,7 @@ namespace CleanC
                 appMigList.ShowItemToolTips = true;
                 appMigList.Items.Add(irow);
             }
+            bool anyMigLink = false;
             foreach (MigrateItem m in st.Migrate)
             {
                 bool exists = false;
@@ -872,6 +893,7 @@ namespace CleanC
                         if (Native.IsReparse(m.Path))
                         {
                             isLink = true;
+                            anyMigLink = true;
                         }
                     }
                     catch { }
@@ -885,9 +907,11 @@ namespace CleanC
                 appMigList.Items.Add(row);
                 appMigChecked[m.Path ?? ""] = false;
             }
+            if (anyMigLink) notes.Add(a.T("apps.noteUndo"));
             btnAppScan.Enabled = st.Rules.Count > 0;
             btnAppClean.Enabled = st.Rules.Count > 0;
             btnAppMigrate.Enabled = st.Migrate.Count > 0;
+            btnAppMigrateUndo.Enabled = anyMigLink;
             txtAppNote.Text = string.Join("\r\n", notes.ToArray());
         }
 
@@ -1100,6 +1124,81 @@ namespace CleanC
             UpdateAppDetail(app);
             a.UpdateHeaderInfo();
             string summary = string.Format(a.T("apps.migrateDone"), moved, failed);
+            string show = summary;
+            if (details.Count > 0)
+            {
+                List<string> keep = new List<string>();
+                for (int k = 0; k < details.Count && k < 12; k++) keep.Add(details[k]);
+                show = summary + "\r\n\r\n" + string.Join("\r\n", keep.ToArray());
+            }
+            if (failed > 0) a.ShowMsg(show, "warn");
+            else a.ShowMsg(show, "info");
+        }
+
+        private void StartAppMigrateUndo()
+        {
+            SoftwareApp app = appCurrent;
+            if (app == null) return;
+            AppState st = GetAppRulesFor(app);
+            List<MigrateItem> links = new List<MigrateItem>();
+            int checkedLocal = 0;
+            if (st.Migrate != null)
+            {
+                foreach (MigrateItem m in st.Migrate)
+                {
+                    bool chk = false;
+                    appMigChecked.TryGetValue(m.Path ?? "", out chk);
+                    if (!chk) continue;
+                    bool isLink = false;
+                    try { isLink = !string.IsNullOrEmpty(m.Path) && Engine.PathExists(m.Path) && Native.IsReparse(m.Path); }
+                    catch { }
+                    if (isLink) links.Add(m);
+                    else checkedLocal++;
+                }
+            }
+            if (links.Count == 0)
+            {
+                a.ShowMsg(a.T(checkedLocal > 0 ? "apps.migUndoNotLinked" : "apps.migUndoNone"), "info");
+                return;
+            }
+            string msg = string.Format(a.T("apps.confirmMigrateUndo"), app.Name ?? "", links.Count);
+            if (!a.ShowAsk(msg, "warn")) return;
+            int i = 0;
+            int restored = 0;
+            int failed = 0;
+            List<string> details = new List<string>();
+            List<string> logLines = new List<string>();
+            logLines.Add("==== CleanC app undo migrate " + (app.Name ?? "") + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+            foreach (MigrateItem m in links)
+            {
+                i++;
+                a.SetProgress(i, links.Count);
+                a.SetStatus(a.T("status.undoingRule") + " " + i + "/" + links.Count + "  " + (m.Desc ?? ""));
+                Application.DoEvents();
+                MoveResult r = Engine.UndoDirectoryMigration(m.Path ?? "", true, m.Desc ?? "");
+                if (string.Equals(r.Status, "restored", StringComparison.OrdinalIgnoreCase))
+                {
+                    restored++;
+                    logLines.Add(string.Format("[{0}] restored {1} <- {2} : {3}", m.Name ?? "", r.Source ?? "", r.Target ?? "", r.Message ?? ""));
+                    string extra = "";
+                    if (!string.IsNullOrEmpty(r.Message) && r.Message.IndexOf("could not be removed", StringComparison.OrdinalIgnoreCase) >= 0) extra = " (" + r.Message + ")";
+                    details.Add("[OK] " + (m.Desc ?? "") + " -> " + (r.Source ?? "") + extra);
+                }
+                else
+                {
+                    failed++;
+                    logLines.Add(string.Format("[{0}] FAILED {1} : {2}", m.Name ?? "", r.Status ?? "", r.Message ?? ""));
+                    details.Add("[FAIL] " + (m.Desc ?? "") + " : " + (r.Message ?? ""));
+                }
+            }
+            a.ResetProgress();
+            try { File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true)); }
+            catch { }
+            appMigratedCache.Clear();
+            if (chkAppMigOnly.Checked) RebuildAppsList();
+            UpdateAppDetail(app);
+            a.UpdateHeaderInfo();
+            string summary = string.Format(a.T("apps.migrateUndoDone"), restored, failed);
             string show = summary;
             if (details.Count > 0)
             {

@@ -51,14 +51,16 @@
     "freeC": "C 盘可用 {0} GB / 共 {1} GB",
     "adminYes": "管理员权限：是",
     "adminNo": "管理员权限：否（部分系统项会跳过）",
-    "version": "版本"
+    "version": "版本",
+    "updateAvailable": "发现新版本 {0}"
   },
   "status": {
     "ready": "就绪",
     "scanning": "正在扫描…",
     "scanningRule": "正在扫描",
     "cleaningRule": "正在清理",
-    "migratingRule": "正在迁移"
+    "migratingRule": "正在迁移",
+    "undoingRule": "正在撤回迁移"
   },
   "clean": {
     "title": "垃圾清理",
@@ -206,7 +208,14 @@
     "leftoverDelete": "删除选中项",
     "leftoverKeep": "保留并关闭",
     "leftoverNoneSelected": "没有勾选任何残留项。",
-    "leftoverResult": "残留清理完成：成功 {0} 项，失败 {1} 项"
+    "leftoverResult": "残留清理完成：成功 {0} 项，失败 {1} 项",
+    "btnMigrateUndo": "撤回迁移…",
+    "noteUndo": "已联接的数据目录可勾选后点「撤回迁移」：会先把目标数据复制回原路径并校验，再替换目录联接，最后删除目标副本。撤回前请先完全退出该软件。",
+    "migUndoNone": "没有勾选任何已联接的数据目录。",
+    "migUndoNotLinked": "选中的目录不是已联接的迁移目录，无需撤回（只有状态为「已联接」的目录可以撤回）。",
+    "confirmMigrateUndo": "将撤回 {0} 的 {1} 个数据目录迁移：\n\n会把目标目录的数据复制回原路径，校验成功后用真实目录替换目录联接，并删除目标副本。\n撤回前请先完全退出该软件，并确保原路径所在磁盘有足够空间。继续？",
+    "migrateUndoDone": "撤回完成：成功 {0}，失败 {1}",
+    "undoFailed": "撤回迁移失败："
   },
   "drives": {
     "title": "其他盘清理",
@@ -246,7 +255,19 @@
     "openReports": "打开清理报告目录",
     "noLog": "还没有清理日志。",
     "secAbout": "关于",
-    "about": "CleanC 通用清理工具\n\n规则库：{0} 条清理规则，{1} 个着色器缓存项，{2} 个软件配置。\n程序目录：{3}\n清理日志：{4}\n\n规则来自 Dism++ / PrivaZer / HiBit Uninstaller 等工具的通用清理类别整理，并支持自动发现与软件识别：\n- “垃圾清理”按类别勾选通用清理项，不再区分两层清理级别；\n- “着色器缓存”独立成页，保留清理与迁移功能；\n- “软件与数据”通过注册表与路径识别已安装软件，支持清理缓存与迁移数据目录；\n- “其他盘清理”提供非系统盘的清理模板。\n\n安全说明：Windows\\Installer、WinSxS、WindowsApps、驱动仓库等受保护路径不会被清理；请谨慎勾选“谨慎”级别项目。"
+    "about": "CleanC 通用清理工具\n\n规则库：{0} 条清理规则，{1} 个着色器缓存项，{2} 个软件配置。\n程序目录：{3}\n清理日志：{4}\n\n规则来自 Dism++ / PrivaZer / HiBit Uninstaller 等工具的通用清理类别整理，并支持自动发现与软件识别：\n- “垃圾清理”按类别勾选通用清理项，不再区分两层清理级别；\n- “着色器缓存”独立成页，保留清理与迁移功能；\n- “软件与数据”通过注册表与路径识别已安装软件，支持清理缓存、迁移数据目录与撤回迁移；\n- “其他盘清理”提供非系统盘的清理模板；\n- 启动时自动检查 GitHub 最新版本，也可在设置页手动检查并打开发布页。\n\n安全说明：Windows\\Installer、WinSxS、WindowsApps、驱动仓库等受保护路径不会被清理；请谨慎勾选“谨慎”级别项目。",
+    "secUpdate": "更新",
+    "autoUpdate": "启动时自动检查 GitHub 更新",
+    "updateIdle": "当前版本 {0} · 尚未检查更新",
+    "updateChecking": "当前版本 {0} · 正在检查 GitHub 更新…",
+    "updateLatest": "当前版本 {0} · 已是最新版本（GitHub 最新：{1}）",
+    "updateAvailable": "发现新版本 {0}（当前 {1}）",
+    "updateError": "检查更新失败：{0}",
+    "updateErrorNetwork": "无法连接 GitHub，请检查网络后重试",
+    "updateLatestMsg": "当前已是最新版本：{0}（GitHub 最新：{1}）",
+    "updateFoundAsk": "发现新版本 {0}\r\n当前版本：{1}\r\n\r\n是否打开发布页查看并下载？",
+    "btnCheckUpdate": "检查更新",
+    "btnOpenRelease": "打开发布页"
   },
   "msg": {
     "elevateFailed": "无法以管理员身份重启（可能被取消）。"

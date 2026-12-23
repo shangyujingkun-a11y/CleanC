@@ -26,6 +26,10 @@ namespace CleanC
         private Button btnOpenLog = null;
         private Button btnOpenReports = null;
         private TextBox txtAbout = null;
+        private Label lblUpdateStatus = null;
+        private Button btnCheckUpdate = null;
+        private Button btnOpenRelease = null;
+        private CheckBox chkAutoUpdate = null;
 
         public SettingsPage(App a)
         {
@@ -225,6 +229,61 @@ namespace CleanC
             txtAbout.Font = new Font("Microsoft YaHei UI", 8.5f);
             cardSettings.Controls.Add(txtAbout);
 
+            y = 498;
+            Label lblSetUpdate = new Label();
+            lblSetUpdate.Text = a.T("settings.secUpdate");
+            lblSetUpdate.Font = a.FontBold;
+            lblSetUpdate.Location = new Point(18, y);
+            lblSetUpdate.Size = new Size(300, 22);
+            cardSettings.Controls.Add(lblSetUpdate);
+            y += 28;
+
+            lblUpdateStatus = new Label();
+            lblUpdateStatus.Tag = "muted";
+            lblUpdateStatus.Location = new Point(22, y + 4);
+            lblUpdateStatus.Size = new Size(430, 20);
+            lblUpdateStatus.AutoEllipsis = true;
+            cardSettings.Controls.Add(lblUpdateStatus);
+
+            btnCheckUpdate = new Button();
+            btnCheckUpdate.Text = a.T("settings.btnCheckUpdate");
+            btnCheckUpdate.Location = new Point(470, y);
+            btnCheckUpdate.Size = new Size(130, 28);
+            btnCheckUpdate.Click += delegate
+            {
+                try { a.CheckForUpdates(true); }
+                catch (Exception ex) { a.LogStart("settings check update error: " + ex.Message); }
+            };
+            cardSettings.Controls.Add(btnCheckUpdate);
+
+            btnOpenRelease = new Button();
+            btnOpenRelease.Text = a.T("settings.btnOpenRelease");
+            btnOpenRelease.Location = new Point(610, y);
+            btnOpenRelease.Size = new Size(130, 28);
+            btnOpenRelease.Enabled = false;
+            btnOpenRelease.Click += delegate
+            {
+                try { a.OpenReleasePage(); }
+                catch (Exception ex) { a.LogStart("settings open release error: " + ex.Message); }
+            };
+            cardSettings.Controls.Add(btnOpenRelease);
+            y += 32;
+
+            chkAutoUpdate = new CheckBox();
+            chkAutoUpdate.Text = a.T("settings.autoUpdate");
+            chkAutoUpdate.Location = new Point(22, y);
+            chkAutoUpdate.Size = new Size(600, 22);
+            chkAutoUpdate.Click += delegate
+            {
+                try
+                {
+                    a.SetSetting("autoUpdateCheck", chkAutoUpdate.Checked);
+                    a.SaveSettings();
+                }
+                catch (Exception ex) { a.LogStart("settings autoUpdate error: " + ex.Message); }
+            };
+            cardSettings.Controls.Add(chkAutoUpdate);
+
             a.AddComboTheme(cmbTheme);
 
             cmbTheme.SelectedIndexChanged += delegate
@@ -284,10 +343,44 @@ namespace CleanC
             if (cmbTheme.SelectedIndex != idx) cmbTheme.SelectedIndex = idx;
             chkShowDisabled.Checked = a.SettingBool("showDisabled");
             chkIncludeStore.Checked = a.SettingBool("includeStore");
+            chkAutoUpdate.Checked = a.SettingBool("autoUpdateCheck");
             if (a.IsAdmin) lblAdminState.Text = a.T("settings.adminYes");
             else lblAdminState.Text = a.T("settings.adminNo");
             btnSetElevate.Enabled = !a.IsAdmin;
             txtAbout.Text = string.Format(a.T("settings.about"), a.CleanRules.Count, a.ShaderItems.Count, a.Profiles.Count, a.Here, a.LogPath);
+            SyncUpdate();
+        }
+
+        public void SyncUpdate()
+        {
+            if (lblUpdateStatus == null) return;
+            btnCheckUpdate.Enabled = !a.UpdateChecking;
+            btnOpenRelease.Enabled = a.LatestUpdate != null && !string.IsNullOrEmpty(a.LatestUpdate.Url);
+            if (a.UpdateChecking)
+            {
+                lblUpdateStatus.Text = string.Format(a.T("settings.updateChecking"), a.VersionText);
+            }
+            else if (!a.UpdateChecked)
+            {
+                lblUpdateStatus.Text = string.Format(a.T("settings.updateIdle"), a.VersionText);
+            }
+            else if (!string.IsNullOrEmpty(a.UpdateError))
+            {
+                string msg = a.UpdateError == "network" ? a.T("settings.updateErrorNetwork") : a.UpdateError;
+                lblUpdateStatus.Text = string.Format(a.T("settings.updateError"), msg);
+            }
+            else if (a.LatestUpdate == null)
+            {
+                lblUpdateStatus.Text = string.Format(a.T("settings.updateError"), a.T("settings.updateErrorNetwork"));
+            }
+            else if (a.UpdateAvailable)
+            {
+                lblUpdateStatus.Text = string.Format(a.T("settings.updateAvailable"), a.LatestUpdate.Tag, a.VersionText);
+            }
+            else
+            {
+                lblUpdateStatus.Text = string.Format(a.T("settings.updateLatest"), a.VersionText, a.LatestUpdate.Tag);
+            }
         }
     }
 }

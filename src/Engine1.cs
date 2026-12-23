@@ -1218,6 +1218,115 @@ namespace CleanC
             return r;
         }
 
+        /// <summary>Undo a data-directory migration: copy target data back to the original path, replace the junction with the real folder, then delete the target copy.</summary>
+        public static MoveResult UndoDirectoryMigration(string source, bool apply, string label)
+        {
+            var r = new MoveResult();
+            r.Label = label ?? "";
+            r.Source = source ?? "";
+            if (string.IsNullOrEmpty(source)) { r.Status = "failed"; r.Message = "missing path"; return r; }
+            string src = source.TrimEnd('\\');
+            bool isLink = false;
+            try { isLink = Native.IsReparse(src); } catch { }
+            if (!isLink)
+            {
+                bool exists = PathExists(src);
+                r.Status = exists ? "skipped" : "failed";
+                r.Message = exists ? "not a migrated link" : "source path is missing";
+                return r;
+            }
+            string tgt = "";
+            try { tgt = (Native.GetLinkTarget(src) ?? "").TrimEnd('\\'); } catch { }
+            r.Target = tgt;
+            if (string.IsNullOrEmpty(tgt) || !Path.IsPathRooted(tgt)) { r.Status = "failed"; r.Message = "link target is not an absolute path"; return r; }
+            string srcFull, tgtFull;
+            try { srcFull = Path.GetFullPath(src).TrimEnd('\\'); tgtFull = Path.GetFullPath(tgt).TrimEnd('\\'); }
+            catch { r.Status = "failed"; r.Message = "bad path"; return r; }
+            r.Source = srcFull;
+            r.Target = tgtFull;
+            if (string.Equals(srcFull, tgtFull, StringComparison.OrdinalIgnoreCase)) { r.Status = "failed"; r.Message = "link target equals source"; return r; }
+            if (!Directory.Exists(tgtFull)) { r.Status = "failed"; r.Message = "migration target is missing: " + tgtFull; return r; }
+            if (srcFull.StartsWith(tgtFull + "\\", StringComparison.OrdinalIgnoreCase) || tgtFull.StartsWith(srcFull + "\\", StringComparison.OrdinalIgnoreCase)) { r.Status = "failed"; r.Message = "source and target are nested"; return r; }
+            string reason = TestTargetSafe(srcFull, true, true, false);
+            if (reason != null) { r.Status = "failed"; r.Message = reason; return r; }
+            string tgtReason = TestTargetSafe(tgtFull, true, false, false);
+            if (tgtReason != null) { r.Status = "failed"; r.Message = "target not safe: " + tgtReason; return r; }
+            double targetBytes = GetBytes(tgtFull);
+            r.MB = Math.Round(Math.Max(0, targetBytes) / 1048576.0, 1);
+            if (!apply) { r.Status = "would"; return r; }
+
+            string root = "";
+            try { root = Path.GetPathRoot(srcFull) ?? ""; } catch { }
+            if (!string.IsNullOrEmpty(root))
+            {
+                double free = GetFreeBytes(root);
+                if (free > 0 && targetBytes > free) { r.Status = "failed"; r.Message = "not enough free space on source drive"; return r; }
+            }
+            string parent = "";
+            try { parent = Path.GetDirectoryName(srcFull); } catch { }
+            if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) { try { Directory.CreateDirectory(parent); } catch { } }
+            string staging = srcFull + ".cleanc-restore-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            if (PathExists(staging)) { r.Status = "failed"; r.Message = "staging path already exists"; return r; }
+
+            string rcArgs = "\"" + tgtFull + "\" \"" + staging + "\" /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP";
+            int rc;
+            RunCapture("robocopy.exe", rcArgs, 1800000, out rc);
+            if (rc < 0 || rc >= 8)
+            {
+                RemoveTree(staging, false);
+                r.Status = "failed";
+                r.Message = "copy back failed (robocopy " + rc + ") - files are in use";
+                return r;
+            }
+            int srcCount = CountFilesRecursive(tgtFull);
+            int stagingCount = CountFilesRecursive(staging);
+            double stagingBytes = GetBytes(staging);
+            if (stagingCount != srcCount || Math.Abs(stagingBytes - targetBytes) > 1.0)
+            {
+                RemoveTree(staging, false);
+                r.Status = "failed";
+                r.Message = "copy back verification failed (" + stagingCount + "/" + srcCount + " files)";
+                return r;
+            }
+
+            try { Directory.Delete(srcFull, false); }
+            catch (Exception ex)
+            {
+                RemoveTree(staging, false);
+                r.Status = "failed";
+                r.Message = "cannot remove old junction: " + ex.Message;
+                return r;
+            }
+            bool moved = false;
+            for (int i = 0; i < 30; i++)
+            {
+                try { Directory.Move(staging, srcFull); moved = true; break; }
+                catch { System.Threading.Thread.Sleep(50); }
+            }
+            if (!moved)
+            {
+                bool relink = Native.CreateJunction(srcFull, tgtFull);
+                RemoveTree(staging, false);
+                r.Status = "failed";
+                r.Message = "could not put data back at source" + (relink ? "; junction restored" : "; data is still at target but junction restore failed");
+                return r;
+            }
+            bool restoredOk = false;
+            try { restoredOk = !Native.IsReparse(srcFull) && Directory.Exists(srcFull) && CountFilesRecursive(srcFull) == srcCount; }
+            catch { }
+            if (!restoredOk)
+            {
+                r.Status = "failed";
+                r.Message = "restored folder verification failed; target copy kept at " + tgtFull;
+                return r;
+            }
+            RemoveTree(tgtFull, false);
+            bool tgtGone = !Directory.Exists(tgtFull);
+            r.Status = "restored";
+            r.Message = tgtGone ? ("restored to " + srcFull) : ("restored to " + srcFull + "; target copy could not be removed: " + tgtFull);
+            return r;
+        }
+
         public static LinkState GetLinkState(string path)
         {
             var st = new LinkState();

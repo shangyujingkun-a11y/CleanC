@@ -6,9 +6,9 @@
 | --- | --- |
 | **垃圾清理** | 通用规则目录：126 条规则、9 个类别；按「安全 / 注意 / 谨慎」标注风险，默认只勾选安全项；支持搜索、按类别勾选、扫描体积、清理。 |
 | **着色器缓存** | 独立板块：驱动着色器缓存（NVIDIA / AMD / Intel / D3DSCache）与游戏缓存。支持**清理**与**迁移**（复制 → 校验 → 改名 → 建 junction → 走一遍验证 → 删副本，任一步失败回滚）。 |
-| **软件与数据** | 识别本机已安装软件（卸载注册表 + 可选商店应用），列表与详情显示程序图标（注册表 `DisplayIcon` → 安装目录主程序 → 系统图标兜底）；匹配 `profiles.json` 中的软件档案。详情分「缓存清理 / 数据迁移」两个标签，工具栏可勾选「只看已迁移」筛选出数据目录已是 junction 的软件。支持像 Geek Uninstaller 一样卸载：调用软件自带卸载程序，等待卸载进程结束后扫描残留目录/文件/重复卸载项，由你勾选后再清理（文件移入回收站，注册表项先备份到 `backups\` 再删除）。与垃圾清理页重复的通用缓存已在档案中用 `chromiumSkip` / 去除重复项处理，不会在两个页面重复清理。没有档案的软件走通用推断（按名称匹配 AppData/Documents 目录）。 |
+| **软件与数据** | 识别本机已安装软件（卸载注册表 + 可选商店应用），列表与详情显示程序图标（注册表 `DisplayIcon` → 安装目录主程序 → 系统图标兜底）；匹配 `profiles.json` 中的软件档案。详情分「缓存清理 / 数据迁移」两个标签，工具栏可勾选「只看已迁移」筛选出数据目录已是 junction 的软件。迁移页支持**撤回迁移**：勾选已联接的数据目录后点「撤回迁移…」，会先把目标数据复制回原路径并校验，再用真实目录替换 junction，最后删除目标副本（任一步失败保留原迁移状态，不会丢数据）。支持像 Geek Uninstaller 一样卸载：调用软件自带卸载程序，等待卸载进程结束后扫描残留目录/文件/重复卸载项，由你勾选后再清理（文件移入回收站，注册表项先备份到 `backups\` 再删除）。与垃圾清理页重复的通用缓存已在档案中用 `chromiumSkip` / 去除重复项处理，不会在两个页面重复清理。没有档案的软件走通用推断（按名称匹配 AppData/Documents 目录）。 |
 | **其他盘清理** | 选择非系统盘：查看顶层文件夹及大小；把 `category = otherdrive` 的通用规则模板（`@DRIVE@` 占位符）套用到所选盘。 |
-| **设置** | 主题（跟随系统 / 浅色 / 深色）、显示已停用规则、包含商店应用、以管理员重启、打开日志与报告、关于。 |
+| **设置** | 主题（跟随系统 / 浅色 / 深色）、显示已停用规则、包含商店应用、以管理员重启、打开日志与报告、关于；**更新检查**：启动时自动检查 GitHub 最新 Release（可在设置关闭），发现新版本时在左侧栏显示链接，也可手动「检查更新」并打开发布页。 |
 
 ## 界面截图
 
@@ -59,14 +59,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
 
 | 文件 | 说明 |
 | --- | --- |
-| `src\*.cs` | **GUI 源码**（C# 5 / WinForms，用系统自带的 .NET Framework `csc.exe` 编译）：`Program.cs` 入口与自检、`App.cs` 主窗体（顶栏 / 侧边导航 / 状态栏 / 主题引擎 / 设置）、`PageClean.cs` `PageShader.cs` `PageApps.cs` `PageDrives.cs` `PageSettings.cs` 五个页面、`Engine1.cs` + `Engine2.cs` + `Engine3.cs` 清理引擎（规则加载 / 安全校验 / 测量 / 清理 / 迁移 / 着色器 / 档案 / 已装软件 / 驱动器 / 卸载与残留清理）、`LeftoverDialog.cs` 卸载残留勾选对话框、`Model.cs` 数据类、`Json.cs` JSON 解析与写入、`Native.cs` Win32 互操作。编译进 `dist\CleanC.exe`。 |
+| `src\*.cs` | **GUI 源码**（C# 5 / WinForms，用系统自带的 .NET Framework `csc.exe` 编译）：`Program.cs` 入口与自检、`App.cs` 主窗体（顶栏 / 侧边导航 / 状态栏 / 主题引擎 / 设置 / 更新检查调度）、`PageClean.cs` `PageShader.cs` `PageApps.cs` `PageDrives.cs` `PageSettings.cs` 五个页面、`Engine1.cs` + `Engine2.cs` + `Engine3.cs` 清理引擎（规则加载 / 安全校验 / 测量 / 清理 / 迁移与撤回 / 着色器 / 档案 / 已装软件 / 驱动器 / 卸载与残留清理）、`UpdateCheck.cs` GitHub Release 更新检查、`LeftoverDialog.cs` 卸载残留勾选对话框、`Model.cs` 数据类、`Json.cs` JSON 解析与写入、`Native.cs` Win32 互操作。编译进 `dist\CleanC.exe`。 |
 | `CleanCEngine.ps1` | 命令行 `CleanC.ps1` 使用的共享库（点源使用）：规则加载/校验、测量、清理、回收站/DISM/事件日志/还原点、目录迁移、着色器项、软件档案、软件识别、其他盘展开。GUI 用 `src\` 里的 C# 移植版，不再加载本文件。 |
 | `rules.default.json` | 通用规则表（schema 2）：126 条，9 类别。 |
 | `rules.local.json` | 本机专属规则（同格式，同 id 覆盖默认规则）。 |
 | `profiles.json` | 软件档案（schema 1）：36 个软件（Chrome/Edge/Firefox/Steam/Epic/Battle.net/Ubisoft/EA 等）。 |
 | `shaders.json` | 着色器缓存项（schema 1）：20 项，14 项可迁移。 |
 | `ui-text.json` | 全部界面文字（UTF-8）。`.ps1` 里不写中文，文案一律放这里。 |
-| `settings.json` | 运行时设置（主题、显示停用项、包含商店应用、着色器迁移目标），可删，会自动重建。 |
+| `settings.json` | 运行时设置（主题、显示停用项、包含商店应用、着色器迁移目标、启动时自动检查 GitHub 更新 `autoUpdateCheck`），可删，会自动重建。 |
 | `discover.ps1` | 只读扫描本机，生成 `rules.suggested.json`（全部 `enabled:false`，`category: discovered`）。 |
 | `test-engine.ps1` | 只读冒烟测试：规则/档案/着色器加载、软件扫描、样本测量、保护路径回归。 |
 | `check-project.ps1` | 只读自检：`.ps1` 语法 + **纯 ASCII 检查**（`*.ps1` 与 `src\*.cs`）、`dist` 与源文件哈希一致、Riot 账本 guard、exe 是否比 `src\*.cs` 新、引擎与数据加载。 |
