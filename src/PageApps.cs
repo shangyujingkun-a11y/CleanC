@@ -60,6 +60,7 @@ namespace CleanC
         private Dictionary<string, AppState> appState = new Dictionary<string, AppState>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, bool> appRuleChecked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, bool> appMigChecked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        private MigrateItem appInstallLinkItem = null;
         private Dictionary<string, double> appRuleSizes = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, bool> appRuleKnown = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private bool appRuleScanned = false;
@@ -782,6 +783,7 @@ namespace CleanC
         {
             appRuleChecked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             appMigChecked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            appInstallLinkItem = null;
             appRuleSizes = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             appRuleKnown = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             appRuleScanned = false;
@@ -848,9 +850,16 @@ namespace CleanC
             if (st.Migrate.Count == 0) notes.Add(a.T("apps.noteNoMigrate"));
             if (insMig.IsMigrated)
             {
-                if (insMig.IsLink) notes.Add(string.Format(a.T("apps.noteInstallLink"), insMig.Source, insMig.Target));
-                else notes.Add(string.Format(a.T("apps.noteInstallOther"), insMig.Source));
-                notes.Add(a.T("apps.noteInstallReadOnly"));
+                if (insMig.IsLink)
+                {
+                    notes.Add(string.Format(a.T("apps.noteInstallLink"), insMig.Source, insMig.Target));
+                    notes.Add(a.T("apps.noteInstallUndo"));
+                }
+                else
+                {
+                    notes.Add(string.Format(a.T("apps.noteInstallOther"), insMig.Source));
+                    notes.Add(a.T("apps.noteInstallReadOnly"));
+                }
             }
             notes.Add("");
             notes.Add(a.T("apps.noteJunction"));
@@ -869,18 +878,32 @@ namespace CleanC
                 appCleanList.Items.Add(row);
                 appRuleChecked[r.Id ?? ""] = false;
             }
+            bool anyMigLink = false;
             if (insMig.IsMigrated)
             {
                 ListViewItem irow = new ListViewItem(a.T("apps.migInstallDir"));
-                irow.Tag = null;
                 string detail = insMig.IsLink ? (insMig.Source + " -> " + insMig.Target) : insMig.Source;
+                if (insMig.IsLink && !string.IsNullOrEmpty(insMig.Source))
+                {
+                    MigrateItem im = new MigrateItem();
+                    im.Path = insMig.Source;
+                    im.Name = Path.GetFileName(insMig.Source.TrimEnd('\\'));
+                    im.Desc = a.T("apps.migInstallDir");
+                    appInstallLinkItem = im;
+                    irow.Tag = im;
+                    appMigChecked[im.Path ?? ""] = false;
+                    anyMigLink = true;
+                }
+                else
+                {
+                    irow.Tag = null;
+                }
                 irow.SubItems.Add(detail);
                 irow.SubItems.Add(insMig.IsLink ? a.T("apps.migLink") : a.T("apps.migOtherDrive"));
                 irow.ToolTipText = detail;
                 appMigList.ShowItemToolTips = true;
                 appMigList.Items.Add(irow);
             }
-            bool anyMigLink = false;
             foreach (MigrateItem m in st.Migrate)
             {
                 bool exists = false;
@@ -1153,6 +1176,19 @@ namespace CleanC
                     try { isLink = !string.IsNullOrEmpty(m.Path) && Engine.PathExists(m.Path) && Native.IsReparse(m.Path); }
                     catch { }
                     if (isLink) links.Add(m);
+                    else checkedLocal++;
+                }
+            }
+            if (appInstallLinkItem != null)
+            {
+                bool chk = false;
+                appMigChecked.TryGetValue(appInstallLinkItem.Path ?? "", out chk);
+                if (chk)
+                {
+                    bool isLink = false;
+                    try { isLink = !string.IsNullOrEmpty(appInstallLinkItem.Path) && Engine.PathExists(appInstallLinkItem.Path) && Native.IsReparse(appInstallLinkItem.Path); }
+                    catch { }
+                    if (isLink) links.Add(appInstallLinkItem);
                     else checkedLocal++;
                 }
             }

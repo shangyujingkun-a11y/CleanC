@@ -105,6 +105,20 @@ namespace CleanC
         // ------------------------------------------------------------ sizes
 
         /// <summary>Bytes of a file or directory tree (junctions skipped, access errors swallowed). -1 when missing.</summary>
+        private static string LongPath(string p)
+        {
+            if (string.IsNullOrEmpty(p)) return p;
+            if (p.StartsWith("\\\\?\\", StringComparison.Ordinal)) return p;
+            try
+            {
+                string full = Path.GetFullPath(p);
+                if (full.Length < 248) return full;
+                if (full.StartsWith("\\\\", StringComparison.Ordinal)) return "\\\\?\\UNC\\" + full.Substring(2);
+                return "\\\\?\\" + full;
+            }
+            catch { return p; }
+        }
+
         public static double GetBytes(string path)
         {
             if (!PathExists(path)) return -1;
@@ -120,7 +134,7 @@ namespace CleanC
             {
                 string d = stack.Pop();
                 string[] files;
-                try { files = Directory.GetFiles(d); } catch { files = null; }
+                try { files = Directory.GetFiles(LongPath(d)); } catch { files = null; }
                 if (files != null)
                 {
                     foreach (string f in files)
@@ -129,7 +143,7 @@ namespace CleanC
                     }
                 }
                 string[] dirs;
-                try { dirs = Directory.GetDirectories(d); } catch { dirs = null; }
+                try { dirs = Directory.GetDirectories(LongPath(d)); } catch { dirs = null; }
                 if (dirs != null)
                 {
                     foreach (string sd in dirs)
@@ -165,7 +179,7 @@ namespace CleanC
                 string d = stack.Pop();
                 try
                 {
-                    foreach (string f in Directory.EnumerateFiles(d, filter))
+                    foreach (string f in Directory.EnumerateFiles(LongPath(d), filter))
                     {
                         try { result.Add(new FileInfo(f)); } catch { }
                     }
@@ -175,7 +189,7 @@ namespace CleanC
                 {
                     try
                     {
-                        foreach (string sd in Directory.EnumerateDirectories(d))
+                        foreach (string sd in Directory.EnumerateDirectories(LongPath(d)))
                         {
                             try
                             {
@@ -1033,6 +1047,132 @@ namespace CleanC
 
         // ------------------------------------------------------------ relocation
 
+        private class NestedReparseLink
+        {
+            public string Rel = "";
+            public string Target = "";
+            public bool IsDir = true;
+        }
+
+        private static List<NestedReparseLink> SnapshotNestedReparse(string root)
+        {
+            var res = new List<NestedReparseLink>();
+            string fullRoot = "";
+            try { fullRoot = Path.GetFullPath(root).TrimEnd('\\'); } catch { return res; }
+            var stack = new Stack<string>();
+            stack.Push(fullRoot);
+            while (stack.Count > 0)
+            {
+                string d = stack.Pop();
+                string[] dirs = null;
+                string[] files = null;
+                try { dirs = Directory.GetDirectories(d); } catch { }
+                try { files = Directory.GetFiles(d); } catch { }
+                if (dirs != null)
+                {
+                    foreach (string sd in dirs)
+                    {
+                        try
+                        {
+                            FileAttributes at = File.GetAttributes(sd);
+                            if ((at & FileAttributes.ReparsePoint) != 0)
+                            {
+                                string t = Native.GetLinkTarget(sd);
+                                if (string.IsNullOrEmpty(t)) continue;
+                                if (!Path.IsPathRooted(t))
+                                {
+                                    try { t = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sd), t)); } catch { }
+                                }
+                                var l = new NestedReparseLink();
+                                l.Rel = sd.StartsWith(fullRoot + "\\", StringComparison.OrdinalIgnoreCase) ? sd.Substring(fullRoot.Length + 1) : sd;
+                                l.Target = t.TrimEnd('\\');
+                                l.IsDir = true;
+                                res.Add(l);
+                                continue;
+                            }
+                            stack.Push(sd);
+                        }
+                        catch { }
+                    }
+                }
+                if (files != null)
+                {
+                    foreach (string sf in files)
+                    {
+                        try
+                        {
+                            FileAttributes at = File.GetAttributes(sf);
+                            if ((at & FileAttributes.ReparsePoint) != 0)
+                            {
+                                string t = Native.GetLinkTarget(sf);
+                                if (string.IsNullOrEmpty(t)) continue;
+                                if (!Path.IsPathRooted(t))
+                                {
+                                    try { t = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sf), t)); } catch { }
+                                }
+                                var l = new NestedReparseLink();
+                                l.Rel = sf.StartsWith(fullRoot + "\\", StringComparison.OrdinalIgnoreCase) ? sf.Substring(fullRoot.Length + 1) : sf;
+                                l.Target = t.TrimEnd('\\');
+                                l.IsDir = false;
+                                res.Add(l);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            return res;
+        }
+
+        private static bool RecreateNestedReparse(List<NestedReparseLink> links, string fromRoot, string destRoot, string mapToRoot)
+        {
+            if (links == null || links.Count == 0) return true;
+            string from = "";
+            try { from = Path.GetFullPath(fromRoot).TrimEnd('\\'); } catch { from = fromRoot.TrimEnd('\\'); }
+            foreach (NestedReparseLink l in links)
+            {
+                if (!l.IsDir) return false;
+                string linkPath = Path.Combine(destRoot, l.Rel);
+                string parent = "";
+                try { parent = Path.GetDirectoryName(linkPath); } catch { }
+                try { if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) Directory.CreateDirectory(parent); } catch { return false; }
+                try
+                {
+                    if (Native.IsReparse(linkPath)) Directory.Delete(linkPath, false);
+                    else if (Directory.Exists(linkPath)) return false;
+                }
+                catch { return false; }
+                string tgt = l.Target ?? "";
+                if (string.Equals(tgt.TrimEnd('\\'), from, StringComparison.OrdinalIgnoreCase)) tgt = mapToRoot;
+                else if (tgt.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase)) tgt = mapToRoot.TrimEnd('\\') + tgt.Substring(from.Length);
+                if (!Native.CreateJunction(linkPath, tgt)) return false;
+            }
+            return true;
+        }
+
+        private static void RemoveNestedReparseLinks(string root)
+        {
+            if (string.IsNullOrEmpty(root)) return;
+            List<NestedReparseLink> links = SnapshotNestedReparse(root);
+            links.Sort(delegate(NestedReparseLink x, NestedReparseLink y) { return y.Rel.Length.CompareTo(x.Rel.Length); });
+            foreach (NestedReparseLink l in links)
+            {
+                string p = Path.Combine(root, l.Rel);
+                try
+                {
+                    if (l.IsDir) { if (Native.IsReparse(p)) Directory.Delete(p, false); }
+                    else { File.Delete(p); }
+                }
+                catch { }
+            }
+        }
+
+        private static void RemoveTreeWithLinks(string path)
+        {
+            RemoveNestedReparseLinks(path);
+            RemoveTree(path, false);
+        }
+
         public static MoveResult MoveDirectory(string source, string target, bool apply, bool merge, string label)
         {
             var r = new MoveResult();
@@ -1062,6 +1202,11 @@ namespace CleanC
             }
             string leaf = Path.GetFileName(src);
             if (string.IsNullOrEmpty(leaf)) { r.Message = "bad source"; return r; }
+            List<NestedReparseLink> nestedLinks = SnapshotNestedReparse(copyFrom);
+            foreach (NestedReparseLink nl in nestedLinks)
+            {
+                if (!nl.IsDir) { r.Status = "failed"; r.Message = "nested file links are not supported: " + nl.Rel; return r; }
+            }
             r.MB = Math.Round(GetBytes(copyFrom) / 1048576.0, 1);
             if (!apply) { r.Status = "would"; return r; }
             if (!PathExists(copyFrom)) { r.Status = "failed"; r.Message = "current location is missing: " + copyFrom; return r; }
@@ -1089,17 +1234,17 @@ namespace CleanC
                     }
                 }
             }
-            string rcArgs = "\"" + copyFrom + "\" \"" + dst + "\" /E " + (dstHasContent ? "/XO " : "") + "/COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP";
+            string rcArgs = "\"" + copyFrom + "\" \"" + dst + "\" /E /XJ " + (dstHasContent ? "/XO " : "") + "/COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP";
             int rc;
             RunCapture("robocopy.exe", rcArgs, 1800000, out rc);
             if (rc < 0)
             {
-                if (!dstExisted) RemoveTree(dst, false);
+                if (!dstExisted) RemoveTreeWithLinks(dst);
                 r.Status = "failed"; r.Message = "could not start robocopy or it did not finish"; return r;
             }
             if (rc >= 8)
             {
-                if (!dstExisted) RemoveTree(dst, false);
+                if (!dstExisted) RemoveTreeWithLinks(dst);
                 r.Status = "failed";
                 r.Message = "copy failed (robocopy " + rc + ") - files are in use" + (dstHasContent ? "; existing target was left in place" : "");
                 return r;
@@ -1132,9 +1277,15 @@ namespace CleanC
                 double tol = Math.Max(2.0, srcMB * 0.02);
                 if (Math.Abs(srcMB - dstMB) > tol)
                 {
-                    if (!dstExisted) RemoveTree(dst, false);
+                    if (!dstExisted) RemoveTreeWithLinks(dst);
                     r.Status = "failed"; r.Message = "copy incomplete (" + srcMB + " vs " + dstMB + " MB)"; return r;
                 }
+            }
+
+            if (nestedLinks.Count > 0 && !RecreateNestedReparse(nestedLinks, copyFrom, dst, dst))
+            {
+                if (!dstExisted) RemoveTreeWithLinks(dst);
+                r.Status = "failed"; r.Message = "could not recreate nested links in target"; return r;
             }
 
             if (wasLink)
@@ -1207,7 +1358,7 @@ namespace CleanC
                 r.Message = "junction is not writable" + (putBack ? "" : "; original folder left at " + bak);
                 return r;
             }
-            RemoveTree(bak, false);
+            RemoveTreeWithLinks(bak);
             string extra2 = "";
             if (dstHasContent)
             {
@@ -1253,6 +1404,11 @@ namespace CleanC
             if (tgtReason != null) { r.Status = "failed"; r.Message = "target not safe: " + tgtReason; return r; }
             double targetBytes = GetBytes(tgtFull);
             r.MB = Math.Round(Math.Max(0, targetBytes) / 1048576.0, 1);
+            List<NestedReparseLink> nestedLinks = SnapshotNestedReparse(tgtFull);
+            foreach (NestedReparseLink nl in nestedLinks)
+            {
+                if (!nl.IsDir) { r.Status = "failed"; r.Message = "nested file links are not supported: " + nl.Rel; return r; }
+            }
             if (!apply) { r.Status = "would"; return r; }
 
             string root = "";
@@ -1265,15 +1421,15 @@ namespace CleanC
             string parent = "";
             try { parent = Path.GetDirectoryName(srcFull); } catch { }
             if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) { try { Directory.CreateDirectory(parent); } catch { } }
-            string staging = srcFull + ".cleanc-restore-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            string staging = !string.IsNullOrEmpty(root) ? root + ".cr-" + Guid.NewGuid().ToString("N").Substring(0, 8) : srcFull + ".cleanc-restore-" + Guid.NewGuid().ToString("N").Substring(0, 8);
             if (PathExists(staging)) { r.Status = "failed"; r.Message = "staging path already exists"; return r; }
 
-            string rcArgs = "\"" + tgtFull + "\" \"" + staging + "\" /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP";
+            string rcArgs = "\"" + tgtFull + "\" \"" + staging + "\" /E /XJ /COPY:DAT /DCOPY:DAT /R:1 /W:1 /MT:16 /NFL /NDL /NJH /NJS /NP";
             int rc;
             RunCapture("robocopy.exe", rcArgs, 1800000, out rc);
             if (rc < 0 || rc >= 8)
             {
-                RemoveTree(staging, false);
+                RemoveTreeWithLinks(staging);
                 r.Status = "failed";
                 r.Message = "copy back failed (robocopy " + rc + ") - files are in use";
                 return r;
@@ -1283,16 +1439,23 @@ namespace CleanC
             double stagingBytes = GetBytes(staging);
             if (stagingCount != srcCount || Math.Abs(stagingBytes - targetBytes) > 1.0)
             {
-                RemoveTree(staging, false);
+                RemoveTreeWithLinks(staging);
                 r.Status = "failed";
                 r.Message = "copy back verification failed (" + stagingCount + "/" + srcCount + " files)";
+                return r;
+            }
+            if (nestedLinks.Count > 0 && !RecreateNestedReparse(nestedLinks, tgtFull, staging, srcFull))
+            {
+                RemoveTreeWithLinks(staging);
+                r.Status = "failed";
+                r.Message = "could not recreate nested links in restored folder";
                 return r;
             }
 
             try { Directory.Delete(srcFull, false); }
             catch (Exception ex)
             {
-                RemoveTree(staging, false);
+                RemoveTreeWithLinks(staging);
                 r.Status = "failed";
                 r.Message = "cannot remove old junction: " + ex.Message;
                 return r;
@@ -1306,7 +1469,7 @@ namespace CleanC
             if (!moved)
             {
                 bool relink = Native.CreateJunction(srcFull, tgtFull);
-                RemoveTree(staging, false);
+                RemoveTreeWithLinks(staging);
                 r.Status = "failed";
                 r.Message = "could not put data back at source" + (relink ? "; junction restored" : "; data is still at target but junction restore failed");
                 return r;
@@ -1320,7 +1483,7 @@ namespace CleanC
                 r.Message = "restored folder verification failed; target copy kept at " + tgtFull;
                 return r;
             }
-            RemoveTree(tgtFull, false);
+            RemoveTreeWithLinks(tgtFull);
             bool tgtGone = !Directory.Exists(tgtFull);
             r.Status = "restored";
             r.Message = tgtGone ? ("restored to " + srcFull) : ("restored to " + srcFull + "; target copy could not be removed: " + tgtFull);
