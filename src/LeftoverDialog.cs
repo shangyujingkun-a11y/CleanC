@@ -32,7 +32,8 @@ namespace CleanC
             foreach (LeftoverItem it in items) { if (it.MB > 0) sumMB += it.MB; }
 
             Label lblTitle = new Label();
-            lblTitle.Text = string.Format(a.T("apps.leftoverHeader"), software != null ? (software.Name ?? "") : "", items.Count, App.FormatSize(sumMB));
+            if (software == null) lblTitle.Text = string.Format(a.T("apps.leftoverHeaderBatch"), items.Count, App.FormatSize(sumMB));
+            else lblTitle.Text = string.Format(a.T("apps.leftoverHeader"), software.Name ?? "", items.Count, App.FormatSize(sumMB));
             lblTitle.Font = a.FontBold;
             lblTitle.Location = new Point(14, 12);
             lblTitle.Size = new Size(832, 24);

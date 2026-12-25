@@ -1,4 +1,5 @@
 // CleanC Model.cs -- plain data types shared by engine and UI.
+using System;
 using System.Collections.Generic;
 
 namespace CleanC
@@ -168,6 +169,19 @@ namespace CleanC
         public bool IsRegistry = false;
         public bool IsLink = false;
         public bool Checked = true;
+    }
+
+    // State captured right before an uninstall so leftovers can be judged by diff instead of rules only.
+    public class UninstallSnapshot
+    {
+        public string AppName = "";
+        public string AppId = "";
+        public DateTime Taken;
+        public string RegBackup = "";
+        public string SnapshotFile = "";
+        public Dictionary<string, string> RegBefore = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public List<string> Roots = new List<string>();
+        public Dictionary<string, List<string>> RootChildrenBefore = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
     }
 
     public class GenericInfo
