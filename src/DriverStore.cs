@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using Microsoft.Win32;
 
 namespace CleanC
 {
@@ -321,19 +322,119 @@ namespace CleanC
         /// <summary>pnputil /add-driver &lt;folder&gt;\*.inf /install -- restore a package exported to a backup folder.</summary>
         public static bool AddPackage(string folder, out string output)
         {
-            int rc = -1;
             output = "";
             try
             {
                 if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) { output = "missing folder: " + folder; return false; }
                 if (Directory.GetFiles(folder, "*.inf").Length == 0) { output = "no .inf in " + folder; return false; }
-                string args = "/add-driver \"" + Path.Combine(folder, "*.inf") + "\" /install";
+            }
+            catch (Exception ex) { output = ex.Message; return false; }
+            return AddDriver(Path.Combine(folder, "*.inf"), out output);
+        }
+
+        /// <summary>pnputil /add-driver &lt;file.inf&gt; /install -- install or update a driver from any INF file.</summary>
+        public static bool AddInf(string infPath, out string output)
+        {
+            output = "";
+            try
+            {
+                if (string.IsNullOrEmpty(infPath) || !File.Exists(infPath)) { output = "missing file: " + infPath; return false; }
+            }
+            catch (Exception ex) { output = ex.Message; return false; }
+            return AddDriver(infPath, out output);
+        }
+
+        private static bool AddDriver(string infArg, out string output)
+        {
+            int rc = -1;
+            output = "";
+            try
+            {
+                string args = "/add-driver \"" + infArg + "\" /install";
                 output = Engine.RunCapture("pnputil.exe", args, 180000, out rc);
             }
             catch (Exception ex) { output = ex.Message; return false; }
             // 259 (ERROR_NO_MORE_ITEMS): package was added but no device needed it (already up to date);
             // 3010 (ERROR_SUCCESS_REBOOT_REQUIRED): added, reboot to finish. Both are successes.
             return rc == 0 || rc == 259 || rc == 3010;
+        }
+
+        // ------------------------------------------------------------ system restore point
+
+        /// <summary>Whether a restore point can be created here (system protection on, SR service not disabled).</summary>
+        public static bool CanCreateRestorePoint(out string reason)
+        {
+            reason = "";
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore"))
+                {
+                    if (k != null && Convert.ToInt32(k.GetValue("DisableSR", 0)) == 1) { reason = "system protection disabled by policy"; return false; }
+                }
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore"))
+                {
+                    if (k != null && Convert.ToInt32(k.GetValue("DisableSR", 0)) == 1) { reason = "system protection disabled"; return false; }
+                }
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\SR"))
+                {
+                    if (k != null && Convert.ToInt32(k.GetValue("Start", 3)) == 4) { reason = "system restore service disabled"; return false; }
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        /// <summary>
+        /// Create a system restore point via Checkpoint-Computer. The once-per-day throttle
+        /// (SystemRestorePointCreationFrequency) is temporarily zeroed and restored afterwards.
+        /// </summary>
+        public static bool CreateRestorePoint(string description, out string output)
+        {
+            int rc = -1;
+            output = "";
+            string reason;
+            if (!CanCreateRestorePoint(out reason)) { output = reason; return false; }
+            string rsKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore";
+            bool hadFreq = false;
+            object oldFreq = null;
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(rsKey, true))
+                {
+                    if (k != null)
+                    {
+                        oldFreq = k.GetValue("SystemRestorePointCreationFrequency");
+                        hadFreq = oldFreq != null;
+                        if (!hadFreq || Convert.ToInt32(oldFreq) != 0) k.SetValue("SystemRestorePointCreationFrequency", 0, RegistryValueKind.DWord);
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                string desc = (description ?? "CleanC").Replace("'", "").Replace("\"", "");
+                if (desc.Length > 200) desc = desc.Substring(0, 200);
+                // errors go to stderr normally; print them to stdout so RunCapture returns the reason
+                string ps = "$ErrorActionPreference='Stop'; try { Checkpoint-Computer -Description '" + desc + "' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop } catch { Write-Output ('ERROR: ' + $_.Exception.Message); exit 1 }";
+                output = Engine.RunCapture("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + ps + "\"", 300000, out rc);
+            }
+            catch (Exception ex) { output = ex.Message; }
+            finally
+            {
+                try
+                {
+                    using (RegistryKey k = Registry.LocalMachine.OpenSubKey(rsKey, true))
+                    {
+                        if (k != null)
+                        {
+                            if (hadFreq) k.SetValue("SystemRestorePointCreationFrequency", oldFreq, RegistryValueKind.DWord);
+                            else k.DeleteValue("SystemRestorePointCreationFrequency", false);
+                        }
+                    }
+                }
+                catch { }
+            }
+            return rc == 0;
         }
 
         /// <summary>Last non-empty output line, trimmed -- pnputil prints the actual reason last.</summary>

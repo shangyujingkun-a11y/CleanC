@@ -36,13 +36,16 @@ namespace CleanC
         private Button btnDrvNone = null;
         private Button btnDrvExport = null;
         private Button btnDrvRestore = null;
+        private Button btnDrvInstall = null;
         private ListView lvDrv = null;
         private Panel detailPanel = null;
         private TextBox txtDrvDetail = null;
         private Button btnDrvOpenDir = null;
         private CheckBox chkDrvForce = null;
         private CheckBox chkDrvBackup = null;
+        private CheckBox chkDrvRestorePt = null;
         private Button btnDrvDelete = null;
+        private bool restorePointAvailable = true;
 
         // ---------------------------------------------------------------- construction
 
@@ -152,30 +155,42 @@ namespace CleanC
             btnDrvRestore.Size = new Size(108, 28);
             strip.Controls.Add(btnDrvRestore);
 
+            btnDrvInstall = new Button();
+            btnDrvInstall.Text = a.T("drivers.installButton");
+            btnDrvInstall.Location = new Point(540, 6);
+            btnDrvInstall.Size = new Size(104, 28);
+            strip.Controls.Add(btnDrvInstall);
+
             // --- bottom bar: options + delete
             Panel bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
-            bottom.Height = 58;
+            bottom.Height = 80;
             bottom.Tag = "card";
 
             chkDrvForce = new CheckBox();
             chkDrvForce.Text = a.T("drivers.allowForce");
-            chkDrvForce.Location = new Point(14, 6);
+            chkDrvForce.Location = new Point(14, 5);
             chkDrvForce.Size = new Size(360, 22);
             bottom.Controls.Add(chkDrvForce);
 
             chkDrvBackup = new CheckBox();
             chkDrvBackup.Text = a.T("drivers.backupBefore");
             chkDrvBackup.Checked = true;
-            chkDrvBackup.Location = new Point(14, 29);
+            chkDrvBackup.Location = new Point(14, 28);
             chkDrvBackup.Size = new Size(460, 22);
             bottom.Controls.Add(chkDrvBackup);
+
+            chkDrvRestorePt = new CheckBox();
+            chkDrvRestorePt.Text = a.T("drivers.restorePointBefore");
+            chkDrvRestorePt.Location = new Point(14, 51);
+            chkDrvRestorePt.Size = new Size(460, 22);
+            bottom.Controls.Add(chkDrvRestorePt);
 
             btnDrvDelete = new Button();
             btnDrvDelete.Text = string.Format(a.T("drivers.deleteButton"), 0);
             btnDrvDelete.Tag = "accent";
             btnDrvDelete.Size = new Size(196, 32);
-            btnDrvDelete.Location = new Point(600, 13);
+            btnDrvDelete.Location = new Point(600, 24);
             bottom.Controls.Add(btnDrvDelete);
             bottom.Resize += delegate
             {
@@ -183,7 +198,7 @@ namespace CleanC
                 {
                     int x = bottom.Width - btnDrvDelete.Width - 12;
                     if (x < 480) x = 480;
-                    btnDrvDelete.Location = new Point(x, 13);
+                    btnDrvDelete.Location = new Point(x, 24);
                 }
                 catch { }
             };
@@ -312,6 +327,11 @@ namespace CleanC
                 try { RestoreFromBackup(); }
                 catch (Exception ex) { a.LogStart("drivers restore error: " + ex.Message); }
             };
+            btnDrvInstall.Click += delegate
+            {
+                try { InstallFromInf(); }
+                catch (Exception ex) { a.LogStart("drivers install error: " + ex.Message); }
+            };
             btnDrvOpenDir.Click += delegate
             {
                 try
@@ -327,13 +347,35 @@ namespace CleanC
                 catch (Exception ex) { a.LogStart("drivers delete error: " + ex.Message); }
             };
 
+            UpdateRestorePointOption();
+            chkDrvRestorePt.Checked = restorePointAvailable;
             UpdateSummary();
+        }
+
+        /// <summary>Enable / label the restore-point option according to system protection availability.</summary>
+        private void UpdateRestorePointOption()
+        {
+            if (chkDrvRestorePt == null) return;
+            string reason;
+            restorePointAvailable = DriverStore.CanCreateRestorePoint(out reason);
+            if (restorePointAvailable)
+            {
+                chkDrvRestorePt.Text = a.T("drivers.restorePointBefore");
+                chkDrvRestorePt.Enabled = !busy;
+            }
+            else
+            {
+                chkDrvRestorePt.Text = a.T("drivers.restorePointUnavailable");
+                chkDrvRestorePt.Checked = false;
+                chkDrvRestorePt.Enabled = false;
+            }
         }
 
         // ---------------------------------------------------------------- page show
 
         public void OnShow()
         {
+            UpdateRestorePointOption();
             if (!loaded) ReloadPackages();
             else { UpdateSummary(); UpdateDetail(); }
             a.UpdateHeaderInfo();
@@ -481,11 +523,8 @@ namespace CleanC
         {
             string text;
             if (p.Blocked) text = a.T("drivers.stateBlocked");
-            else if (p.InUse)
-            {
-                if (p.StartedDevices > 0) text = a.T("drivers.stateInUse");
-                else text = a.T("drivers.stateInUseIdle");
-            }
+            else if (p.StartedDevices > 0) text = a.T("drivers.stateInUse");
+            else if (p.Devices.Count > 0) text = a.T("drivers.stateBoundIdle");
             else text = a.T("drivers.stateUnused");
             if (p.IsOld) text = text + a.T("drivers.oldSuffix");
             return text;
@@ -589,8 +628,10 @@ namespace CleanC
             if (btnDrvOld != null) btnDrvOld.Enabled = en;
             if (btnDrvUnused != null) btnDrvUnused.Enabled = en;
             if (btnDrvRestore != null) btnDrvRestore.Enabled = en;
+            if (btnDrvInstall != null) btnDrvInstall.Enabled = en;
             if (chkDrvForce != null) chkDrvForce.Enabled = en;
             if (chkDrvBackup != null) chkDrvBackup.Enabled = en;
+            if (chkDrvRestorePt != null) chkDrvRestorePt.Enabled = en && restorePointAvailable;
             if (txtDrvSearch != null) txtDrvSearch.Enabled = en;
             if (chkDrvUnusedOnly != null) chkDrvUnusedOnly.Enabled = en;
             if (lvDrv != null) lvDrv.Enabled = en;
@@ -839,6 +880,47 @@ namespace CleanC
             return res;
         }
 
+        // ---------------------------------------------------------------- install from INF
+
+        private void InstallFromInf()
+        {
+            if (busy) return;
+            OpenFileDialog dlg = new OpenFileDialog();
+            dlg.Title = a.T("drivers.installPick");
+            dlg.Filter = a.T("drivers.installFilter");
+            dlg.CheckFileExists = true;
+            dlg.Multiselect = false;
+            if (dlg.ShowDialog() != DialogResult.OK) return;
+            string inf = dlg.FileName;
+            string name = Path.GetFileName(inf);
+            string msg = string.Format(a.T("drivers.installConfirm"), inf) + "\r\n\r\n" + a.T("drivers.installNote");
+            if (!ConfirmDefaultNo(msg)) return;
+
+            SetBusy(true);
+            UpdateSummary();
+            a.SetStatus(a.T("drivers.installing") + "  " + name);
+            Application.DoEvents();
+            string output;
+            bool ok = DriverStore.AddInf(inf, out output);
+            a.ResetProgress();
+            string why = DriverStore.LastLine(output);
+            List<string> logLines = new List<string>();
+            logLines.Add("==== CleanC driver install " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " <- " + inf + " ====");
+            logLines.Add(ok ? "[" + name + "] installed" : "[" + name + "] FAILED: " + why);
+            AppendLog(logLines);
+            try
+            {
+                packages = DriverStore.Enumerate();
+                loaded = true;
+            }
+            catch { }
+            SetBusy(false);
+            RebuildList();
+            a.UpdateHeaderInfo();
+            if (ok) a.ShowMsg(string.Format(a.T("drivers.installDone"), name, packages.Count), "info");
+            else a.ShowMsg(a.T("drivers.installFailed") + "\r\n\r\n" + name + (why.Length > 0 ? "\r\n" + why : ""), "warn");
+        }
+
         // ---------------------------------------------------------------- delete
 
         private void DeleteSelected()
@@ -848,11 +930,19 @@ namespace CleanC
             if (sel.Count == 0) { a.ShowMsg(a.T("drivers.noneSelected"), "info"); return; }
             bool force = chkDrvForce.Checked;
             bool backup = chkDrvBackup.Checked;
+            bool restorePoint = chkDrvRestorePt.Checked && restorePointAvailable;
             int inUse = 0;
+            int inUseStarted = 0;
+            int inUseIdle = 0;
             double totalMB = 0;
             foreach (DriverPackage p in sel)
             {
-                if (p.InUse) inUse++;
+                if (p.InUse)
+                {
+                    inUse++;
+                    if (p.StartedDevices > 0) inUseStarted++;
+                    else inUseIdle++;
+                }
                 totalMB += p.SizeBytes / 1048576.0;
             }
             if (inUse > 0 && !force)
@@ -873,9 +963,14 @@ namespace CleanC
             sb.AppendLine();
             sb.AppendLine(string.Join("\r\n", preview.ToArray()));
             sb.AppendLine();
-            if (inUse > 0) sb.AppendLine(string.Format(a.T("drivers.confirmForce"), inUse));
+            if (inUse > 0) sb.AppendLine(string.Format(a.T("drivers.confirmForce"), inUse, inUseStarted, inUseIdle));
             if (backup) sb.AppendLine(string.Format(a.T("drivers.confirmBackup"), backupRoot));
             else sb.AppendLine(a.T("drivers.confirmNoBackup"));
+            if (restorePointAvailable)
+            {
+                if (restorePoint) sb.AppendLine(a.T("drivers.confirmRestorePoint"));
+                else sb.AppendLine(a.T("drivers.confirmNoRestorePoint"));
+            }
             if (!ConfirmDefaultNo(sb.ToString())) return;
 
             SetBusy(true);
@@ -885,6 +980,23 @@ namespace CleanC
             Dictionary<string, string> lastOut = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             List<string> logLines = new List<string>();
             logLines.Add("==== CleanC driver delete " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+            string rpErr = "";
+            if (restorePoint)
+            {
+                a.SetStatus(a.T("drivers.restorePointCreating"));
+                Application.DoEvents();
+                string rpOut;
+                if (DriverStore.CreateRestorePoint("CleanC: before deleting " + sel.Count + " driver package(s)", out rpOut))
+                {
+                    logLines.Add("[restore point] created");
+                }
+                else
+                {
+                    rpErr = DriverStore.LastLine(rpOut);
+                    if (rpErr.Length == 0) rpErr = "unknown error";
+                    logLines.Add("[restore point] FAILED: " + rpErr);
+                }
+            }
             int step = 0;
             foreach (DriverPackage p in sel)
             {
@@ -941,6 +1053,7 @@ namespace CleanC
             StringBuilder res = new StringBuilder();
             res.Append(string.Format(a.T("drivers.deleteDone"), ok, failLines.Count, App.FormatSize(freedMB)));
             if (backup && ok > 0) res.Append("\r\n" + string.Format(a.T("drivers.backupDir"), backupRoot));
+            if (restorePoint && rpErr.Length > 0) res.Append("\r\n" + string.Format(a.T("drivers.restorePointFailed"), rpErr));
             if (failLines.Count > 0) res.Append("\r\n\r\n" + string.Join("\r\n", FirstLines(failLines, 8).ToArray()));
             a.ShowMsg(res.ToString(), failLines.Count > 0 ? "warn" : "info");
         }

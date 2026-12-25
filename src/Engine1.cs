@@ -383,7 +383,7 @@ namespace CleanC
                 res.Add(new TargetInfo { Path = p, Ok = PathExists(p), Reason = "" });
                 return res;
             }
-            if (type == "eventlogs" || type == "restorepoints" || type == "flushdns" || type == "reg-mru" || type == "driverstore" || type == "dism")
+            if (type == "eventlogs" || type == "restorepoints" || type == "flushdns" || type == "reg-mru" || type == "dism")
             {
                 res.Add(new TargetInfo { Path = "[" + type + "]", Ok = true, Reason = "" });
                 return res;
@@ -454,89 +454,6 @@ namespace CleanC
             }
             catch { }
             return Math.Round(sum / 1048576.0, 1);
-        }
-
-        public static DriverStoreInfo GetDriverStoreInfo()
-        {
-            var res = new DriverStoreInfo();
-            try
-            {
-                int rc;
-                string outText = RunCapture("pnputil.exe", "/enum-drivers", 30000, out rc);
-                if (string.IsNullOrEmpty(outText)) return res;
-                var lines = outText.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                var usedInf = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                try
-                {
-                    using (var s = new ManagementObjectSearcher("SELECT InfName FROM Win32_PnPSignedDriver"))
-                    {
-                        foreach (ManagementObject o in s.Get())
-                        {
-                            try
-                            {
-                                object v = o["InfName"];
-                                if (v != null && !string.IsNullOrEmpty(v.ToString())) usedInf.Add(v.ToString().ToLowerInvariant());
-                            }
-                            catch { }
-                        }
-                    }
-                }
-                catch { }
-                var blocks = new List<UnusedDriver>();
-                UnusedDriver cur = null;
-                foreach (string ln in lines)
-                {
-                    string t = ln.Trim();
-                    Match m = Regex.Match(t, @"\b(oem\d+\.inf)\b", RegexOptions.IgnoreCase);
-                    if (m.Success)
-                    {
-                        cur = new UnusedDriver { Pub = m.Groups[1].Value.ToLowerInvariant(), Orig = "" };
-                        blocks.Add(cur);
-                        continue;
-                    }
-                    if (cur != null && cur.Orig.Length == 0)
-                    {
-                        Match m2 = Regex.Match(t, @"\b([A-Za-z0-9_.\-]+\.inf)\b", RegexOptions.IgnoreCase);
-                        if (m2.Success)
-                        {
-                            string nm = m2.Groups[1].Value.ToLowerInvariant();
-                            if (!Regex.IsMatch(nm, @"^oem\d+\.inf$")) cur.Orig = nm;
-                        }
-                    }
-                }
-                if (blocks.Count == 0) return res;
-                res.Known = true;
-                double tot = 0;
-                string repo = Path.Combine(Environment.GetEnvironmentVariable("WINDIR") ?? "C:\\Windows", "System32\\DriverStore\\FileRepository");
-                foreach (UnusedDriver b in blocks)
-                {
-                    if (usedInf.Contains(b.Pub)) continue;
-                    double mb = 0;
-                    if (!string.IsNullOrEmpty(b.Orig))
-                    {
-                        string baseName = Regex.Replace(b.Orig, @"\.inf$", "");
-                        try
-                        {
-                            if (Directory.Exists(repo))
-                            {
-                                foreach (string d in Directory.GetDirectories(repo, baseName + ".inf*"))
-                                {
-                                    try { if (Native.IsReparse(d)) continue; } catch { continue; }
-                                    double bytes = GetBytes(d);
-                                    if (bytes > 0) mb += bytes / 1048576.0;
-                                }
-                            }
-                        }
-                        catch { }
-                    }
-                    b.MB = Math.Round(mb, 1);
-                    res.Unused.Add(b);
-                    tot += mb;
-                }
-                res.MB = Math.Round(tot, 1);
-            }
-            catch { }
-            return res;
         }
 
         public static void ClearMru()
@@ -682,12 +599,6 @@ namespace CleanC
             }
             if (type == "eventlogs") { res.MB = GetEventLogMB(); res.Known = true; return res; }
             if (type == "restorepoints") { res.MB = GetShadowBytes(); res.Known = true; return res; }
-            if (type == "driverstore")
-            {
-                DriverStoreInfo info = GetDriverStoreInfo();
-                res.MB = Math.Round(info.MB, 1); res.Known = info.Known;
-                return res;
-            }
             if (type == "flushdns" || type == "reg-mru") return res;
             if (type == "updater-scan")
             {
@@ -953,19 +864,6 @@ namespace CleanC
             if (type == "reg-mru")
             {
                 if (apply) ClearMru();
-                return outRes;
-            }
-            if (type == "driverstore")
-            {
-                DriverStoreInfo info = GetDriverStoreInfo();
-                if (onProgress != null) onProgress(label, Math.Round(info.MB, 1));
-                if (!apply) { outRes.FreedMB = Math.Round(info.MB, 1); return outRes; }
-                foreach (UnusedDriver u in info.Unused)
-                {
-                    RunQuiet("pnputil.exe", "/delete-driver " + u.Pub + " /force", 120000);
-                }
-                DriverStoreInfo after = GetDriverStoreInfo();
-                outRes.FreedMB = Math.Round(Math.Max(0.0, info.MB - after.MB), 1);
                 return outRes;
             }
 

@@ -1,4 +1,4 @@
-{
+﻿{
   "schema": 2,
   "description": "Generic cleanup catalog (machine independent). Rules with enabled=false are hidden; risk=notice/caution are unchecked by default.",
   "categories": [
@@ -1161,16 +1161,6 @@
       "desc": "Defender 扫描历史",
       "risk": "notice",
       "enabled": true,
-      "defaultCheck": false
-    },
-    {
-      "id": "sys-driverstore",
-      "category": "maintenance",
-      "type": "driverstore",
-      "desc": "未使用的旧驱动包 (DriverStore)",
-      "detail": "实验性功能：卸载没有设备在用的旧驱动包。需要管理员权限，建议先创建还原点。",
-      "risk": "caution",
-      "enabled": false,
       "defaultCheck": false
     },
     {

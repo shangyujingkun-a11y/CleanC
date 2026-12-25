@@ -193,20 +193,6 @@ namespace CleanC
         public double FreeGB = 0;
     }
 
-    public class UnusedDriver
-    {
-        public string Pub = "";
-        public string Orig = "";
-        public double MB = 0;
-    }
-
-    public class DriverStoreInfo
-    {
-        public List<UnusedDriver> Unused = new List<UnusedDriver>();
-        public double MB = 0;
-        public bool Known = false;
-    }
-
     /// <summary>One third-party (OEM) driver package as shown on the driver packages page.</summary>
     public class DriverPackage
     {

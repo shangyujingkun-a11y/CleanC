@@ -269,7 +269,7 @@ function Get-CleanRuleTargetInfo {
         $out.Add([pscustomobject]@{ Path = $p; Ok = (Test-Path -LiteralPath $p); Reason = '' })
         return $out
     }
-    if ($type -eq 'eventlogs' -or $type -eq 'restorepoints' -or $type -eq 'flushdns' -or $type -eq 'reg-mru' -or $type -eq 'driverstore' -or $type -eq 'dism') {
+    if ($type -eq 'eventlogs' -or $type -eq 'restorepoints' -or $type -eq 'flushdns' -or $type -eq 'reg-mru' -or $type -eq 'dism') {
         $out.Add([pscustomobject]@{ Path = ('[' + $type + ']'); Ok = $true; Reason = '' })
         return $out
     }
@@ -349,60 +349,6 @@ function Get-CleanShadowBytes {
     return [math]::Round($sum / 1MB, 1)
 }
 
-# Old driver packages in the DriverStore that are not bound to any current device.
-# Parsing only relies on the latin oemNN.inf / *.inf tokens, so it works on any UI language.
-function Get-CleanDriverStoreInfo {
-    $res = @{ Unused = @(); MB = 0.0; Known = $false }
-    try {
-        $lines = @(& pnputil.exe /enum-drivers 2>$null)
-        if (-not $lines -or $lines.Count -eq 0) { return $res }
-        $usedInf = @{}
-        try {
-            foreach ($d in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue)) {
-                if ($d.InfName) { $usedInf[([string]$d.InfName).ToLowerInvariant()] = $true }
-            }
-        } catch { }
-        $blocks = New-Object System.Collections.Generic.List[object]
-        $cur = $null
-        foreach ($ln in $lines) {
-            $t = ([string]$ln).Trim()
-            if ($t -match '\b(oem\d+\.inf)\b') {
-                $cur = [pscustomobject]@{ Pub = $Matches[1].ToLowerInvariant(); Orig = '' }
-                $blocks.Add($cur)
-                continue
-            }
-            if ($cur -and -not $cur.Orig -and $t -match '\b([A-Za-z0-9_.\-]+\.inf)\b') {
-                $nm = $Matches[1].ToLowerInvariant()
-                if ($nm -notmatch '^oem\d+\.inf$') { $cur.Orig = $nm }
-            }
-        }
-        if ($blocks.Count -eq 0) { return $res }
-        $res.Known = $true
-        $unused = New-Object System.Collections.Generic.List[object]
-        $tot = 0.0
-        $repo = Join-Path $env:WINDIR 'System32\DriverStore\FileRepository'
-        foreach ($b in $blocks) {
-            if ($usedInf.ContainsKey($b.Pub)) { continue }
-            $mb = 0.0
-            if ($b.Orig) {
-                $base = $b.Orig -replace '\.inf$', ''
-                try {
-                    foreach ($d in @(Get-ChildItem -LiteralPath $repo -Directory -Force -Filter ($base + '.inf*') -ErrorAction SilentlyContinue)) {
-                        if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-                        $bytes = Get-CleanBytes $d.FullName
-                        if ($bytes -gt 0) { $mb += $bytes / 1MB }
-                    }
-                } catch { }
-            }
-            $unused.Add([pscustomobject]@{ Pub = $b.Pub; Orig = $b.Orig; MB = [math]::Round($mb, 1) })
-            $tot += $mb
-        }
-        $res.Unused = @($unused)
-        $res.MB = [math]::Round($tot, 1)
-    } catch { }
-    return $res
-}
-
 function Clear-CleanMru {
     $keys = @(
         'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU',
@@ -449,10 +395,6 @@ function Measure-CleanRule {
     }
     if ($type -eq 'eventlogs') { return @{ MB = (Get-CleanEventLogMB); Known = $true } }
     if ($type -eq 'restorepoints') { return @{ MB = (Get-CleanShadowBytes); Known = $true } }
-    if ($type -eq 'driverstore') {
-        $info = Get-CleanDriverStoreInfo
-        return @{ MB = [math]::Round($info.MB, 1); Known = [bool]$info.Known }
-    }
     if ($type -eq 'flushdns' -or $type -eq 'reg-mru') { return @{ MB = 0; Known = $false } }
     if ($type -eq 'updater-scan') {
         $tot = 0.0
@@ -623,17 +565,6 @@ function Invoke-CleanRule {
     }
     if ($type -eq 'reg-mru') {
         if ($Apply) { Clear-CleanMru }
-        return $out
-    }
-    if ($type -eq 'driverstore') {
-        $info = Get-CleanDriverStoreInfo
-        if ($OnProgress) { & $OnProgress $label ([math]::Round($info.MB, 1)) }
-        if (-not $Apply) { $out.FreedMB = [math]::Round($info.MB, 1); return $out }
-        foreach ($u in @($info.Unused)) {
-            try { & pnputil.exe /delete-driver ([string]$u.Pub) /force 2>$null | Out-Null } catch { }
-        }
-        $after = Get-CleanDriverStoreInfo
-        $out.FreedMB = [math]::Round([math]::Max(0.0, $info.MB - $after.MB), 1)
         return $out
     }
 
