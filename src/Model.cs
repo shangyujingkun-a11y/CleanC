@@ -206,4 +206,29 @@ namespace CleanC
         public double MB = 0;
         public bool Known = false;
     }
+
+    /// <summary>One third-party (OEM) driver package as shown on the driver packages page.</summary>
+    public class DriverPackage
+    {
+        public string PublishedName = "";   // oem48.inf
+        public string OriginalName = "";    // amd3dvcache.inf
+        public string Provider = "";
+        public string ClassName = "";
+        public string ClassGuid = "";
+        public string ExtensionId = "";
+        public string RawVersion = "";      // "12/12/2024 1.0.0.10"
+        public string Version = "";
+        public string Date = "";
+        public long DateTicks = 0;
+        public string Signer = "";
+        public string CatalogAttr = "";
+        public string WhcpVersion = "";
+        public long SizeBytes = 0;
+        public string Folder = "";          // DriverStore\FileRepository package folder
+        public List<string> Devices = new List<string>();
+        public int StartedDevices = 0;
+        public bool InUse = false;          // at least one device node is bound to the package
+        public bool IsOld = false;          // newer package with the same OriginalName exists
+        public bool Blocked = false;        // boot-critical class, never deletable here
+    }
 }

@@ -1,6 +1,6 @@
 # CleanC — 通用 Windows 清理工具
 
-便携式清理工具，单个原生 exe（C# WinForms，.NET Framework 4.x，系统自带无需安装）。左侧导航 + 右侧内容，共五个页面：
+便携式清理工具，单个原生 exe（C# WinForms，.NET Framework 4.x，系统自带无需安装）。左侧导航 + 右侧内容，共六个页面：
 
 | 页面 | 作用 |
 | --- | --- |
@@ -8,6 +8,7 @@
 | **着色器缓存** | 独立板块：驱动着色器缓存（NVIDIA / AMD / Intel / D3DSCache）与游戏缓存。支持**清理**与**迁移**（复制 → 校验 → 改名 → 建 junction → 走一遍验证 → 删副本，任一步失败回滚）。 |
 | **软件与数据** | 识别本机已安装软件（卸载注册表 + 可选商店应用），列表与详情显示程序图标（注册表 `DisplayIcon` → 安装目录主程序 → 系统图标兜底）；匹配 `profiles.json` 中的软件档案。详情分「缓存清理 / 数据迁移」两个标签，工具栏可勾选「只看已迁移」筛选出数据目录已是 junction 的软件。迁移页支持**撤回迁移**：勾选已联接的数据目录或程序安装目录（如 `C:\Program Files\...`）后点「撤回迁移…」，会先把目标数据复制回原路径并校验，再用真实目录替换 junction，最后删除目标副本（任一步失败保留原迁移状态，不会丢数据）；目录内的嵌套符号链接会随迁移/撤回一起保留并在新位置重建。支持像 Geek Uninstaller 一样卸载：调用软件自带卸载程序，等待卸载进程结束后扫描残留目录/文件/重复卸载项，由你勾选后再清理（文件移入回收站，注册表项先备份到 `backups\` 再删除）。与垃圾清理页重复的通用缓存已在档案中用 `chromiumSkip` / 去除重复项处理，不会在两个页面重复清理。没有档案的软件走通用推断（按名称匹配 AppData/Documents 目录）。 |
 | **其他盘清理** | 选择非系统盘：查看顶层文件夹及大小；把 `category = otherdrive` 的通用规则模板（`@DRIVE@` 占位符）套用到所选盘。 |
+| **驱动包管理** | 列出第三方（OEM）驱动包（`pnputil /enum-drivers`）：发布名 / 原始 INF / 提供程序 / 类别 / 版本 / 日期 / 大小 / 状态（使用中、未使用、启动关键类、旧版本），支持搜索与「只看未使用」。勾选后可**导出备份**（`/export-driver`）或**删除**（`/delete-driver`，使用中的包需显式允许强制删除；默认先导出备份到 `backups\drivers\<时间戳>\`，备份失败的包不删）；**从备份恢复**（`/add-driver *.inf /install`）把导出的包装回驱动仓库并重新关联设备。启动关键类（SCSIAdapter / HDC / Volume / VolumeSnapshot）禁止删除。 |
 | **设置** | 主题（跟随系统 / 浅色 / 深色）、显示已停用规则、包含商店应用、以管理员重启、打开日志与报告、关于；**更新检查**：启动时自动检查 GitHub 最新 Release（可在设置关闭），发现新版本时在左侧栏显示链接，也可手动「检查更新」并打开发布页。 |
 
 ## 界面截图
@@ -18,9 +19,13 @@
 | --- | --- |
 | ![着色器缓存](screenshots/shader-cache.png) | ![软件与数据](screenshots/software.png) |
 
-| 其他盘清理 | 设置 |
+| 其他盘清理 | 驱动包管理 |
 | --- | --- |
-| ![其他盘清理](screenshots/other-drives.png) | ![设置](screenshots/settings.png) |
+| ![其他盘清理](screenshots/other-drives.png) | ![驱动包管理](screenshots/driver-packages.png) |
+
+| 设置 |
+| --- |
+| ![设置](screenshots/settings.png) |
 
 > 深色主题，Windows 11 150% 缩放下的实际窗口截图（垃圾清理页点了「扫描」后的状态）。
 
@@ -59,7 +64,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File CleanC.ps1 -ListShaders
 
 | 文件 | 说明 |
 | --- | --- |
-| `src\*.cs` | **GUI 源码**（C# 5 / WinForms，用系统自带的 .NET Framework `csc.exe` 编译）：`Program.cs` 入口与自检、`App.cs` 主窗体（顶栏 / 侧边导航 / 状态栏 / 主题引擎 / 设置 / 更新检查调度）、`PageClean.cs` `PageShader.cs` `PageApps.cs` `PageDrives.cs` `PageSettings.cs` 五个页面、`Engine1.cs` + `Engine2.cs` + `Engine3.cs` 清理引擎（规则加载 / 安全校验 / 测量 / 清理 / 迁移与撤回 / 着色器 / 档案 / 已装软件 / 驱动器 / 卸载与残留清理）、`UpdateCheck.cs` GitHub Release 更新检查、`LeftoverDialog.cs` 卸载残留勾选对话框、`Model.cs` 数据类、`Json.cs` JSON 解析与写入、`Native.cs` Win32 互操作。编译进 `dist\CleanC.exe`。 |
+| `src\*.cs` | **GUI 源码**（C# 5 / WinForms，用系统自带的 .NET Framework `csc.exe` 编译）：`Program.cs` 入口与自检、`App.cs` 主窗体（顶栏 / 侧边导航 / 状态栏 / 主题引擎 / 设置 / 更新检查调度）、`PageClean.cs` `PageShader.cs` `PageApps.cs` `PageDrives.cs` `PageDrivers.cs` `PageSettings.cs` 六个页面、`DriverStore.cs` 驱动包枚举/导出/删除/还原（pnputil 封装）、`Engine1.cs` + `Engine2.cs` + `Engine3.cs` 清理引擎（规则加载 / 安全校验 / 测量 / 清理 / 迁移与撤回 / 着色器 / 档案 / 已装软件 / 驱动器 / 卸载与残留清理）、`UpdateCheck.cs` GitHub Release 更新检查、`LeftoverDialog.cs` 卸载残留勾选对话框、`Model.cs` 数据类、`Json.cs` JSON 解析与写入、`Native.cs` Win32 互操作。编译进 `dist\CleanC.exe`。 |
 | `CleanCEngine.ps1` | 命令行 `CleanC.ps1` 使用的共享库（点源使用）：规则加载/校验、测量、清理、回收站/DISM/事件日志/还原点、目录迁移、着色器项、软件档案、软件识别、其他盘展开。GUI 用 `src\` 里的 C# 移植版，不再加载本文件。 |
 | `rules.default.json` | 通用规则表（schema 2）：126 条，9 类别。 |
 | `rules.local.json` | 本机专属规则（同格式，同 id 覆盖默认规则）。 |
@@ -182,5 +187,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File discover.ps1 -MinMB 20
 1. **`.ps1` 和 `src\*.cs` 里不要写中文**。Windows PowerShell 5.1 会把无 BOM 的 `.ps1` 按 GBK 读，中文会变乱码；C# 源文件也保持纯 ASCII，文字全部放 JSON（读取时显式 UTF-8）。`check-project.ps1` 会检查非 ASCII 字节。
 2. **junction 一律别强行删**。只有规则显式带 `"allowJunction": true` 才会跨 junction 操作。
 3. 正在运行的软件会占住文件：日志里标 `[!] N locked`，属正常现象。
-4. **`C:\Windows\Installer`、`WinSxS`、`WindowsApps`、驱动仓库永远不要手工删**，本工具也不碰；引擎另有保护清单（`System32`/`SysWOW64`、`$Recycle.Bin`、`Windows.old`、用户主目录关键文件夹、`%LOCALAPPDATA%\DLSS Swapper`、Riot 安装账本等），`check-project.ps1` 有 Riot 账本回归检查。
+4. **`C:\Windows\Installer`、`WinSxS`、`WindowsApps` 永远不要手工删**，清理规则也不碰驱动仓库（`Windows\System32\DriverStore`）；只有「驱动包管理」页在明确勾选并确认后才会经 `pnputil` 卸载驱动包（默认先导出备份，可再从备份还原）。引擎另有保护清单（`System32`/`SysWOW64`、`$Recycle.Bin`、`Windows.old`、用户主目录关键文件夹、`%LOCALAPPDATA%\DLSS Swapper`、Riot 安装账本等），`check-project.ps1` 有 Riot 账本回归检查。
 5. `dist\` 必须整份复制：`CleanC.exe` 运行时要从同目录读取各个 JSON、`logo64.png`（顶栏 logo）和 `CleanC.ico`；命令行 `CleanC.ps1` 还需要 `CleanCEngine.ps1`。少了数据文件 exe 起不来。

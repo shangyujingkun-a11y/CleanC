@@ -64,7 +64,7 @@ namespace CleanC
         public Dictionary<string, Control> PagePanels = new Dictionary<string, Control>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, Button> NavButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public string PageName = "";
-        public string[] NavKeys = new string[] { "clean", "shader", "apps", "drives", "settings" };
+        public string[] NavKeys = new string[] { "clean", "shader", "apps", "drives", "drivers", "settings" };
 
         public Dictionary<string, Color> ColorCache = new Dictionary<string, Color>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, Color> Pal = new Dictionary<string, Color>(StringComparer.OrdinalIgnoreCase);
@@ -82,6 +82,7 @@ namespace CleanC
         public ShaderPage Shader = null;
         public AppsPage Apps = null;
         public DrivesPage Drives = null;
+        public DriverStorePage DriverStorePage = null;
         public SettingsPage SettingsPage = null;
 
         public bool SelfTest = false;
@@ -164,6 +165,7 @@ namespace CleanC
             Shader = new ShaderPage(this);
             Apps = new AppsPage(this);
             Drives = new DrivesPage(this);
+            DriverStorePage = new DriverStorePage(this);
             SettingsPage = new SettingsPage(this);
             LogStart("pages built");
             BuildNav();
@@ -191,6 +193,26 @@ namespace CleanC
             }
             string txt = Json.ToStr(cur);
             txt = System.Text.RegularExpressions.Regex.Replace(txt, "(?<!\r)\n", "\r\n");
+            uiCache[key] = txt;
+            return txt;
+        }
+
+        /// <summary>Like T(), but returns the fallback instead of recording a missing UI key.</summary>
+        public string TOr(string key, string fallback)
+        {
+            string cached;
+            if (uiCache.TryGetValue(key, out cached)) return cached;
+            object cur = Ui;
+            foreach (string part in key.Split('.'))
+            {
+                var d = cur as Dictionary<string, object>;
+                if (d == null) { cur = null; break; }
+                object v;
+                if (!d.TryGetValue(part, out v)) { cur = null; break; }
+                cur = v;
+            }
+            if (cur == null) return fallback;
+            string txt = Json.ToStr(cur);
             uiCache[key] = txt;
             return txt;
         }
@@ -933,6 +955,7 @@ namespace CleanC
                 else if (name == "shader") Shader.OnShow();
                 else if (name == "apps") Apps.OnShow();
                 else if (name == "drives") Drives.OnShow();
+                else if (name == "drivers") DriverStorePage.OnShow();
                 else if (name == "settings") SettingsPage.OnShow();
             }
             catch (Exception ex) { LogStart("page show error " + name + ": " + ex.Message); }
