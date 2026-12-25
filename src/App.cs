@@ -224,6 +224,12 @@ namespace CleanC
             Settings["includeStore"] = false;
             Settings["shaderTarget"] = "";
             Settings["autoUpdateCheck"] = true;
+            Settings["cleanAgeDays"] = 0;
+            Settings["cleanRestorePt"] = true;
+            Settings["schedFreq"] = 0;
+            Settings["schedTime"] = "12:30";
+            Settings["schedTier"] = 1;
+            Settings["schedAgeDays"] = 0;
             try
             {
                 if (!File.Exists(SetPath)) return;
@@ -234,6 +240,12 @@ namespace CleanC
                 if (s.ContainsKey("includeStore") && Json.IsTrue(s, "includeStore")) Settings["includeStore"] = true;
                 if (s.ContainsKey("shaderTarget") && Json.ToStr(s["shaderTarget"]).Length > 0) Settings["shaderTarget"] = Json.ToStr(s["shaderTarget"]);
                 if (s.ContainsKey("autoUpdateCheck")) Settings["autoUpdateCheck"] = Json.IsTrue(s, "autoUpdateCheck");
+                if (s.ContainsKey("cleanAgeDays")) Settings["cleanAgeDays"] = Engine.IntValue(s["cleanAgeDays"], 0);
+                if (s.ContainsKey("cleanRestorePt")) Settings["cleanRestorePt"] = Json.IsTrue(s, "cleanRestorePt");
+                if (s.ContainsKey("schedFreq")) Settings["schedFreq"] = Engine.IntValue(s["schedFreq"], 0);
+                if (s.ContainsKey("schedTime") && Json.ToStr(s["schedTime"]).Length > 0) Settings["schedTime"] = Json.ToStr(s["schedTime"]);
+                if (s.ContainsKey("schedTier")) Settings["schedTier"] = Engine.IntValue(s["schedTier"], 1);
+                if (s.ContainsKey("schedAgeDays")) Settings["schedAgeDays"] = Engine.IntValue(s["schedAgeDays"], 0);
             }
             catch { }
         }
@@ -248,7 +260,13 @@ namespace CleanC
                 sb.Append("    \"theme\": " + Json.Quote(SettingStr("theme")) + ",\r\n");
                 sb.Append("    \"includeStore\": " + (SettingBool("includeStore") ? "true" : "false") + ",\r\n");
                 sb.Append("    \"shaderTarget\": " + Json.Quote(SettingStr("shaderTarget")) + ",\r\n");
-                sb.Append("    \"autoUpdateCheck\": " + (SettingBool("autoUpdateCheck") ? "true" : "false") + "\r\n");
+                sb.Append("    \"autoUpdateCheck\": " + (SettingBool("autoUpdateCheck") ? "true" : "false") + ",\r\n");
+                sb.Append("    \"cleanAgeDays\": " + SettingInt("cleanAgeDays", 0) + ",\r\n");
+                sb.Append("    \"cleanRestorePt\": " + (SettingBool("cleanRestorePt") ? "true" : "false") + ",\r\n");
+                sb.Append("    \"schedFreq\": " + SettingInt("schedFreq", 0) + ",\r\n");
+                sb.Append("    \"schedTime\": " + Json.Quote(SettingStr("schedTime")) + ",\r\n");
+                sb.Append("    \"schedTier\": " + SettingInt("schedTier", 1) + ",\r\n");
+                sb.Append("    \"schedAgeDays\": " + SettingInt("schedAgeDays", 0) + "\r\n");
                 sb.Append("}");
                 File.WriteAllText(SetPath, sb.ToString(), new UTF8Encoding(true));
             }
@@ -265,6 +283,13 @@ namespace CleanC
             object v;
             if (Settings.TryGetValue(key, out v) && v != null) return Json.ToStr(v);
             return "";
+        }
+        public int SettingInt(string key, int def)
+        {
+            object v;
+            if (!Settings.TryGetValue(key, out v) || v == null) return def;
+            if (v is int) return (int)v;
+            return Engine.IntValue(v, def);
         }
         public void SetSetting(string key, object val) { Settings[key] = val; }
 

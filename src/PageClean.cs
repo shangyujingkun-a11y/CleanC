@@ -27,6 +27,18 @@ namespace CleanC
         private Button btnSafe;
         private Button btnClean;
 
+        // --- options strip: file age filter, restore point before clean, detail preview
+        private Panel optClean;
+        private Label lblAge;
+        private ComboBox cmbAge;
+        private CheckBox chkRestorePt;
+        private Button btnPreview;
+        private static readonly int[] AgeOptions = new int[] { 0, 1, 3, 7, 14, 30, 60, 90 };
+        private int ageDays = 0;
+        private bool restorePointAvailable = true;
+        private bool scanning = false;
+        private volatile int scanGen = 0;
+
         // --- body
         private Panel bodyClean;
         private ListView list;
@@ -144,13 +156,56 @@ namespace CleanC
             btnClean.Size = new Size(108, 28);
             pCleanBtns.Controls.Add(btnClean);
 
+            // --- options strip
+            ageDays = app.SettingInt("cleanAgeDays", 0);
+            int ageIdx = 0;
+            for (int ai = 0; ai < AgeOptions.Length; ai++) { if (AgeOptions[ai] == ageDays) { ageIdx = ai; break; } }
+            if (AgeOptions[ageIdx] != ageDays) { ageDays = 0; ageIdx = 0; }
+
+            optClean = new Panel();
+            optClean.Dock = DockStyle.Top;
+            optClean.Height = 38;
+            optClean.Tag = "card";
+            Root.Controls.Add(optClean);
+
+            lblAge = new Label();
+            lblAge.Text = app.T("clean.ageLabel");
+            lblAge.Tag = "muted";
+            lblAge.Location = new Point(14, 10);
+            lblAge.Size = new Size(70, 20);
+            optClean.Controls.Add(lblAge);
+
+            cmbAge = new ComboBox();
+            cmbAge.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbAge.Location = new Point(86, 6);
+            cmbAge.Size = new Size(118, 24);
+            cmbAge.Items.Add(app.T("clean.ageAll"));
+            for (int ai = 1; ai < AgeOptions.Length; ai++) cmbAge.Items.Add(string.Format(app.T("clean.ageOption"), AgeOptions[ai]));
+            cmbAge.SelectedIndex = ageIdx;
+            optClean.Controls.Add(cmbAge);
+            app.AddComboTheme(cmbAge);
+
+            chkRestorePt = new CheckBox();
+            chkRestorePt.Location = new Point(224, 8);
+            chkRestorePt.Size = new Size(344, 22);
+            optClean.Controls.Add(chkRestorePt);
+            RefreshRestorePointOption();
+            chkRestorePt.Checked = restorePointAvailable && app.SettingBool("cleanRestorePt");
+
+            btnPreview = new Button();
+            btnPreview.Text = app.T("clean.previewButton");
+            btnPreview.Location = new Point(580, 5);
+            btnPreview.Size = new Size(108, 28);
+            optClean.Controls.Add(btnPreview);
+
             // --- body
             bodyClean = new Panel();
             bodyClean.Dock = DockStyle.Fill;
             Root.Controls.Add(bodyClean);
             // WinForms docks in reverse z-order: Fill must sit at the LOWEST index.
             Root.Controls.SetChildIndex(bodyClean, 0);
-            Root.Controls.SetChildIndex(tbClean, 1);
+            Root.Controls.SetChildIndex(optClean, 1);
+            Root.Controls.SetChildIndex(tbClean, 2);
 
             list = new ListView();
             list.Dock = DockStyle.Fill;
@@ -269,7 +324,52 @@ namespace CleanC
                 catch (Exception ex) { app.LogStart("clean error: " + ex.Message); }
             };
 
+            cmbAge.SelectedIndexChanged += delegate
+            {
+                try
+                {
+                    int idx = cmbAge.SelectedIndex;
+                    int newAge = (idx >= 0 && idx < AgeOptions.Length) ? AgeOptions[idx] : 0;
+                    if (newAge == ageDays) return;
+                    ageDays = newAge;
+                    app.SetSetting("cleanAgeDays", ageDays);
+                    app.SaveSettings();
+                    // sizes measured under the previous age window are stale: drop them and require a rescan
+                    if (scanning) { scanGen++; scanning = false; app.ResetProgress(); UpdateBusyState(); }
+                    cleanScanned.Clear();
+                    cleanKnown.Clear();
+                    cleanSizes.Clear();
+                    cleanNotes.Clear();
+                    RebuildList();
+                }
+                catch (Exception ex) { app.LogStart("clean age error: " + ex.Message); }
+            };
+            chkRestorePt.Click += delegate
+            {
+                try
+                {
+                    app.SetSetting("cleanRestorePt", chkRestorePt.Checked);
+                    app.SaveSettings();
+                }
+                catch (Exception ex) { app.LogStart("clean restore point option error: " + ex.Message); }
+            };
+            btnPreview.Click += delegate
+            {
+                try { ShowPreview(); }
+                catch (Exception ex) { app.LogStart("clean preview error: " + ex.Message); }
+            };
+            list.ItemActivate += delegate
+            {
+                try
+                {
+                    Rule sel = SelectedRule();
+                    if (sel != null && !scanning && Engine.RuleSupportsPreview(sel)) ShowPreview();
+                }
+                catch (Exception ex) { app.LogStart("clean preview error: " + ex.Message); }
+            };
+
             RebuildList();
+            UpdateBusyState();
         }
 
         public void OnShow()
@@ -336,6 +436,52 @@ namespace CleanC
             return app.P("muted");
         }
 
+        private void RefreshRestorePointOption()
+        {
+            if (chkRestorePt == null) return;
+            string reason;
+            restorePointAvailable = DriverStore.CanCreateRestorePoint(out reason);
+            if (restorePointAvailable)
+            {
+                chkRestorePt.Text = app.T("clean.restorePointBefore");
+                chkRestorePt.Enabled = !scanning;
+            }
+            else
+            {
+                chkRestorePt.Text = app.T("clean.restorePointUnavailable");
+                chkRestorePt.Checked = false;
+                chkRestorePt.Enabled = false;
+            }
+        }
+
+        private void UpdateBusyState()
+        {
+            if (btnScan != null) btnScan.Enabled = !scanning;
+            if (btnClean != null) btnClean.Enabled = !scanning;
+            if (btnPreview != null) btnPreview.Enabled = !scanning;
+            RefreshRestorePointOption();
+        }
+
+        private Rule SelectedRule()
+        {
+            if (list.SelectedItems.Count == 0) return null;
+            RowTag tg = list.SelectedItems[0].Tag as RowTag;
+            if (tg == null || !Eq(tg.Kind, "rule")) return null;
+            return tg.Rule;
+        }
+
+        private void ShowPreview()
+        {
+            if (scanning) return;
+            Rule rule = SelectedRule();
+            if (rule == null) { app.ShowMsg(app.T("clean.previewNeedSelection"), "info"); return; }
+            if (!Engine.RuleSupportsPreview(rule)) { app.ShowMsg(app.T("clean.previewNotApplicable"), "info"); return; }
+            using (PreviewDialog dlg = new PreviewDialog(app, rule, ageDays))
+            {
+                dlg.ShowDialog(app.Form);
+            }
+        }
+
         // ---------------------------------------------------------------- rules / totals
 
         private List<Rule> GetVisibleRules()
@@ -372,6 +518,7 @@ namespace CleanC
             }
             string msg = string.Format(app.T("clean.statusSummary"), sel, App.FormatSize(sum));
             if (caution > 0) msg = msg + "  " + string.Format(app.T("clean.cautionSummary"), caution);
+            if (ageDays > 0) msg = msg + "  " + string.Format(app.T("clean.ageNote"), ageDays);
             app.SetStatus(msg);
         }
 
@@ -521,39 +668,71 @@ namespace CleanC
 
         private void StartScan()
         {
+            if (scanning) return;
             List<Rule> rules = new List<Rule>();
             foreach (Rule r in GetVisibleRules())
             {
                 if (r.Enabled) rules.Add(r);
             }
             if (rules.Count == 0) { app.SetStatus(app.T("clean.noneVisible")); return; }
-            int i = 0;
+            int gen = ++scanGen;
+            int total = rules.Count;
+            int useAge = ageDays;
+            scanning = true;
+            UpdateBusyState();
             app.SetStatus(app.T("status.scanning"));
-            foreach (Rule r in rules)
+            app.SetProgress(0, total);
+            // measure on a worker thread so the window stays responsive during slow rules
+            System.Threading.Thread th = new System.Threading.Thread(delegate()
             {
-                i++;
-                app.SetProgress(i, rules.Count);
-                app.SetStatus(app.T("status.scanningRule") + " " + i + "/" + rules.Count + "  " + (r.Desc ?? ""));
-                Application.DoEvents();
-                string id = r.Id ?? "";
+                int done = 0;
+                foreach (Rule r in rules)
+                {
+                    if (gen != scanGen) return;
+                    string id = r.Id ?? "";
+                    MeasureResult m;
+                    string err = null;
+                    try { m = Engine.MeasureRule(r, useAge); }
+                    catch (Exception ex) { m = new MeasureResult(); err = ex.Message; }
+                    done++;
+                    int d = done;
+                    string desc = r.Desc ?? "";
+                    try
+                    {
+                        if (app.Form != null && app.Form.IsHandleCreated && !app.Form.IsDisposed)
+                        {
+                            app.Form.BeginInvoke((MethodInvoker)delegate
+                            {
+                                if (gen != scanGen) return;
+                                cleanSizes[id] = m.MB;
+                                cleanKnown[id] = m.Known;
+                                cleanNotes[id] = err ?? "";
+                                cleanScanned[id] = true;
+                                app.SetProgress(d, total);
+                                app.SetStatus(app.T("status.scanningRule") + " " + d + "/" + total + "  " + desc);
+                            });
+                        }
+                    }
+                    catch { }
+                }
                 try
                 {
-                    MeasureResult m = Engine.MeasureRule(r);
-                    cleanSizes[id] = m.MB;
-                    cleanKnown[id] = m.Known;
-                    cleanNotes[id] = "";
+                    if (app.Form != null && app.Form.IsHandleCreated && !app.Form.IsDisposed)
+                    {
+                        app.Form.BeginInvoke((MethodInvoker)delegate
+                        {
+                            if (gen != scanGen) return;
+                            scanning = false;
+                            app.ResetProgress();
+                            RebuildList();
+                            UpdateBusyState();
+                        });
+                    }
                 }
-                catch (Exception ex)
-                {
-                    cleanSizes[id] = 0;
-                    cleanKnown[id] = false;
-                    cleanNotes[id] = ex.Message;
-                }
-                cleanScanned[id] = true;
-            }
-            app.ResetProgress();
-            RebuildList();
-            Application.DoEvents();
+                catch { }
+            });
+            th.IsBackground = true;
+            th.Start();
         }
 
         // ---------------------------------------------------------------- clean
@@ -573,7 +752,10 @@ namespace CleanC
             double est = 0.0;
             foreach (Rule r in sel) { if (IsKnown(r.Id)) est += GetSize(r.Id); }
             string msg = string.Format(app.T("clean.confirmClean"), sel.Count, App.FormatSize(est));
+            if (ageDays > 0) msg = msg + "\r\n\r\n" + string.Format(app.T("clean.ageNote"), ageDays);
             if (caution > 0) msg = msg + "\r\n\r\n" + string.Format(app.T("clean.confirmCaution"), caution);
+            bool wantRp = chkRestorePt.Checked && chkRestorePt.Enabled && restorePointAvailable;
+            if (wantRp) msg = msg + "\r\n\r\n" + app.T("clean.confirmRestorePoint");
             if (!app.ShowAsk(msg, "warn")) return;
 
             int i = 0;
@@ -583,6 +765,23 @@ namespace CleanC
             List<string> logLines = new List<string>();
             string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             logLines.Add("==== CleanC clean " + stamp + " ====");
+            if (ageDays > 0) logLines.Add("[age] minAgeDays=" + ageDays);
+            string rpFailed = "";
+            if (wantRp)
+            {
+                app.SetStatus(app.T("clean.restorePointCreating"));
+                Application.DoEvents();
+                string rpOut;
+                bool rpOk;
+                try { rpOk = DriverStore.CreateRestorePoint("CleanC: before cleaning " + sel.Count + " item(s)", out rpOut); }
+                catch (Exception ex) { rpOk = false; rpOut = ex.Message; }
+                if (rpOk) logLines.Add("[restore point] created");
+                else
+                {
+                    rpFailed = rpOut ?? "";
+                    logLines.Add("[restore point] FAILED " + rpFailed);
+                }
+            }
             foreach (Rule r in sel)
             {
                 i++;
@@ -592,12 +791,13 @@ namespace CleanC
                 string id = r.Id ?? "";
                 try
                 {
-                    RuleResult res = Engine.InvokeCleanRule(r, true, null);
+                    RuleResult res = Engine.InvokeCleanRule(r, true, null, ageDays);
                     totalFreed += res.FreedMB;
                     totalLocked += res.Locked;
                     logLines.Add(string.Format("[{0}] {1}  freed={2} MB  locked={3}  note={4}", id, r.Desc ?? "", res.FreedMB, res.Locked, res.Note ?? ""));
                     cleanSizes[id] = 0.0;
                     cleanKnown[id] = false;
+                    if (ageDays > 0 && Engine.RuleSupportsAge(r)) cleanNotes[id] = string.Format(app.T("clean.keptNewerNote"), ageDays);
                 }
                 catch (Exception ex)
                 {
@@ -620,6 +820,13 @@ namespace CleanC
             app.UpdateHeaderInfo();
             string done = string.Format(app.T("clean.done"), sel.Count, App.FormatSize(totalFreed), totalLocked);
             if (errors > 0) done = done + "  " + string.Format(app.T("clean.doneErrors"), errors);
+            if (rpFailed.Length > 0)
+            {
+                string rp1 = rpFailed;
+                int nl = rp1.IndexOf('\n');
+                if (nl >= 0) rp1 = rp1.Substring(0, nl).Trim();
+                done = done + "  " + string.Format(app.T("clean.restorePointFailed"), rp1);
+            }
             app.SetStatus(done);
             app.ShowMsg(done, "info");
         }

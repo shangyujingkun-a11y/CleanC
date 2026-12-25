@@ -20,6 +20,8 @@ namespace CleanC
         private ComboBox cmbTheme = null;
         private CheckBox chkShowDisabled = null;
         private CheckBox chkIncludeStore = null;
+        private Label lblSchedState = null;
+        private Button btnSched = null;
         private Label lblAdminState = null;
         private Button btnSetElevate = null;
         private Button btnOpenHere = null;
@@ -71,7 +73,7 @@ namespace CleanC
             cardSettings = new Panel();
             cardSettings.Tag = "card";
             cardSettings.Location = new Point(16, 14);
-            cardSettings.Size = new Size(900, 610);
+            cardSettings.Size = new Size(900, 650);
             cardSettings.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             bodySettings.Controls.Add(cardSettings);
 
@@ -123,6 +125,30 @@ namespace CleanC
             chkIncludeStore.Size = new Size(700, 24);
             cardSettings.Controls.Add(chkIncludeStore);
             y += 36;
+
+            lblSchedState = new Label();
+            lblSchedState.Tag = "muted";
+            lblSchedState.Text = a.T("settings.schedStateNone");
+            lblSchedState.Location = new Point(22, y + 5);
+            lblSchedState.Size = new Size(500, 20);
+            lblSchedState.AutoEllipsis = true;
+            cardSettings.Controls.Add(lblSchedState);
+
+            btnSched = new Button();
+            btnSched.Text = a.T("settings.schedButton");
+            btnSched.Location = new Point(560, y);
+            btnSched.Size = new Size(150, 28);
+            btnSched.Click += delegate
+            {
+                try
+                {
+                    using (ScheduleDialog dlg = new ScheduleDialog(a)) dlg.ShowDialog(a.Form);
+                    RefreshSchedState();
+                }
+                catch (Exception ex) { a.LogStart("settings schedule error: " + ex.Message); }
+            };
+            cardSettings.Controls.Add(btnSched);
+            y += 40;
 
             Label lblSetAdmin = new Label();
             lblSetAdmin.Text = a.T("settings.secAdmin");
@@ -229,7 +255,7 @@ namespace CleanC
             txtAbout.Font = new Font("Microsoft YaHei UI", 8.5f);
             cardSettings.Controls.Add(txtAbout);
 
-            y = 498;
+            y = 538;
             Label lblSetUpdate = new Label();
             lblSetUpdate.Text = a.T("settings.secUpdate");
             lblSetUpdate.Font = a.FontBold;
@@ -348,7 +374,46 @@ namespace CleanC
             else lblAdminState.Text = a.T("settings.adminNo");
             btnSetElevate.Enabled = !a.IsAdmin;
             txtAbout.Text = string.Format(a.T("settings.about"), a.CleanRules.Count, a.ShaderItems.Count, a.Profiles.Count, a.Here, a.LogPath);
+            RefreshSchedState();
             SyncUpdate();
+        }
+
+        private void RefreshSchedState()
+        {
+            if (lblSchedState == null) return;
+            if (a.SelfTest)
+            {
+                lblSchedState.Text = a.T("settings.schedStateNone");
+                return;
+            }
+            lblSchedState.Text = a.T("settings.schedChecking");
+            try
+            {
+                System.Threading.Thread th = new System.Threading.Thread(delegate()
+                {
+                    SchedInfo info = SchedTask.Query();
+                    try
+                    {
+                        if (a.Form != null && a.Form.IsHandleCreated && !a.Form.IsDisposed)
+                        {
+                            a.Form.BeginInvoke((MethodInvoker)delegate { ApplySchedState(info); });
+                        }
+                    }
+                    catch { }
+                });
+                th.IsBackground = true;
+                th.Start();
+            }
+            catch { ApplySchedState(null); }
+        }
+
+        private void ApplySchedState(SchedInfo info)
+        {
+            if (lblSchedState == null) return;
+            if (info != null && info.Exists)
+                lblSchedState.Text = string.Format(a.T("settings.schedStateOn"), info.NextRun ?? "", info.Status ?? "");
+            else
+                lblSchedState.Text = a.T("settings.schedStateNone");
         }
 
         public void SyncUpdate()

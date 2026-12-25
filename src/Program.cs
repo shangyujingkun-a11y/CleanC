@@ -1,4 +1,4 @@
-// CleanC Program.cs -- entry point: GUI, -SelfTest (with optional -ShotDir), -Root.
+// CleanC Program.cs -- entry point: GUI, -SelfTest (with optional -ShotDir), -AutoClean, -Root.
 using System;
 using System.IO;
 using System.Windows.Forms;
@@ -22,12 +22,14 @@ namespace CleanC
             };
 
             bool selfTest = false;
+            bool autoClean = false;
             string shotDir = "";
             string root = "";
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i].ToLowerInvariant();
                 if (a == "-selftest" || a == "/selftest") selfTest = true;
+                else if (a == "-autoclean" || a == "/autoclean") autoClean = true;
                 else if ((a == "-shotdir" || a == "/shotdir") && i + 1 < args.Length) shotDir = args[++i];
                 else if ((a == "-root" || a == "/root") && i + 1 < args.Length) root = args[++i];
             }
@@ -46,6 +48,9 @@ namespace CleanC
                 selfTest = true;
                 try { File.Delete(flag); } catch { }
             }
+
+            // headless mode used by the scheduled task: CleanC.exe -AutoClean [-Tier N] [-Age N]
+            if (autoClean) return AutoClean.Run(here, args);
 
             App app;
             try { app = new App(here, selfTest, shotDir); }
