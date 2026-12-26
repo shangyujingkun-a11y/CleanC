@@ -4,12 +4,22 @@
 
 | 页面 | 作用 |
 | --- | --- |
-| **垃圾清理** | 通用规则目录：125 条规则、9 个类别；按「安全 / 注意 / 谨慎」标注风险，默认只勾选安全项；支持搜索、按类别勾选、扫描体积、清理。支持**清理通用化**：工具栏下「文件年龄」下拉（不限 / 1 / 3 / 7 / 14 / 30 / 60 / 90 天前，只对 `clear` / `files` / `delete` 这类逐文件规则生效，选择会记住；改动后旧测量值清空，需要重新扫描）；「清理前创建系统还原点」复选框（本机系统保护未开启时置灰并说明不可用；勾选后清理前建还原点，创建失败只在日志与完成提示里注明，不中止清理）；「明细预览…」或双击某行在后台统计该规则此刻会删的文件（按大小倒序最多列出 500 条：大小 / 修改时间 / 路径，头部显示总数、合计大小与年龄筛选说明）；扫描在后台线程进行，窗口不冻结；清理日志记录 `[age] minAgeDays=…` 与 `[restore point]` 结果。 |
-| **着色器缓存** | 独立板块：驱动着色器缓存（NVIDIA / AMD / Intel / D3DSCache）与游戏缓存。支持**清理**与**迁移**（复制 → 校验 → 改名 → 建 junction → 走一遍验证 → 删副本，任一步失败回滚）。 |
-| **软件与数据** | 识别本机已安装软件（卸载注册表 + 可选商店应用），列表与详情显示程序图标（注册表 `DisplayIcon` → 安装目录主程序 → 系统图标兜底）；匹配 `profiles.json` 中的软件档案。详情分「缓存清理 / 数据迁移」两个标签，工具栏可勾选「只看已迁移」筛选出数据目录已是 junction 的软件。迁移页支持**撤回迁移**：勾选已联接的数据目录或程序安装目录（如 `C:\Program Files\...`）后点「撤回迁移…」，会先把目标数据复制回原路径并校验，再用真实目录替换 junction，最后删除目标副本（任一步失败保留原迁移状态，不会丢数据）；目录内的嵌套符号链接会随迁移/撤回一起保留并在新位置重建。支持**卸载增强**：列表可按住 Ctrl / Shift 多选后「批量卸载…」（逐个运行卸载程序并汇总残留一次确认）；「卸载软件…」调用软件自带卸载程序，卸载前先记录快照（4 个卸载注册表视图的键集合 + AppData / ProgramData / 桌面 / 开始菜单等根目录子项，并把该软件的卸载登记项导出到 `backups\uninstall-<时间>-<名称>-key.reg`，快照 JSON 存 `backups\uninstall-snapshots\`），卸载结束后按规则 + 快照差分扫描残留——卸载前已有、卸载后仍在的目录与快捷方式标为「快照匹配」，与该软件登记在同一安装目录下的其它卸载项标为「同目录登记项」（默认不勾），由你勾选后清理（文件移入回收站，注册表项先备份到 `backups\` 再删除）。卸载程序缺失或损坏的软件可用「强制清理…」：不运行卸载程序，直接把它自己的卸载登记项与相关残留列出来确认清理。与垃圾清理页重复的通用缓存已在档案中用 `chromiumSkip` / 去除重复项处理，不会在两个页面重复清理。没有档案的软件走通用推断（按名称匹配 AppData/Documents 目录）。 |
-| **其他盘清理** | 选择非系统盘：查看顶层文件夹及大小；把 `category = otherdrive` 的通用规则模板（`@DRIVE@` 占位符）套用到所选盘。 |
-| **驱动包管理** | 列出第三方（OEM）驱动包（`pnputil /enum-drivers`）：发布名 / 原始 INF / 提供程序 / 类别 / 版本 / 日期 / 大小 / 状态（使用中、有设备绑定（未启动）、未使用、启动关键类、旧版本），支持搜索与「只看未使用」（只选没有任何设备绑定的包）。勾选后可**导出备份**（`/export-driver`）或**删除**（`/delete-driver`，使用中或仍绑定设备的包需显式允许强制删除；默认先导出备份到 `backups\drivers\<时间戳>\`，备份失败的包不删；系统保护开启时默认删除前再用 `Checkpoint-Computer` 创建系统还原点）；**从备份恢复**（`/add-driver *.inf /install`）或**安装驱动**（任选一个 `.inf` 文件，`/add-driver <file.inf> /install`）。启动关键类（SCSIAdapter / HDC / Volume / VolumeSnapshot）禁止删除。旧的实验性 `sys-driverstore` 清理规则已移除，驱动包统一在此页管理。 |
+| **垃圾清理** | 通用规则目录：125 条规则、9 个类别；按「安全 / 注意 / 谨慎」标注风险，默认只勾选安全项；支持搜索、按类别勾选、扫描体积、清理。支持**清理通用化**：工具栏下「文件年龄」下拉（不限 / 1 / 3 / 7 / 14 / 30 / 60 / 90 天前，只对 `clear` / `files` / `delete` 这类逐文件规则生效，选择会记住；改动后旧测量值清空，需要重新扫描）；「清理前创建系统还原点」复选框（本机系统保护未开启时置灰并说明不可用；勾选后清理前建还原点，创建失败只在日志与完成提示里注明，不中止清理）；「明细预览…」或双击某行在后台统计该规则此刻会删的文件（按大小倒序最多列出 500 条：大小 / 修改时间 / 路径，头部显示总数、合计大小与年龄筛选说明）；扫描与清理都在后台线程执行，窗口保持响应、进度条与状态栏实时刷新，清理期间禁用按钮与勾选防重入；清理日志记录 `[age] minAgeDays=…` 与 `[restore point]` 结果。 |
+| **着色器缓存** | 独立板块：驱动着色器缓存（NVIDIA / AMD / Intel / D3DSCache）与游戏缓存。支持**清理**与**迁移**（复制 → 校验 → 改名 → 建 junction → 走一遍验证 → 删副本，任一步失败回滚）；扫描、清理与迁移都在后台线程执行，窗口不冻结。 |
+| **软件与数据** | 识别本机已安装软件（卸载注册表 + 可选商店应用），列表与详情显示程序图标（注册表 `DisplayIcon` → 安装目录主程序 → 系统图标兜底）；匹配 `profiles.json` 中的软件档案。详情分「缓存清理 / 数据迁移」两个标签，工具栏可勾选「只看已迁移」筛选出数据目录已是 junction 的软件。迁移页支持**撤回迁移**：勾选已联接的数据目录或程序安装目录（如 `C:\Program Files\...`）后点「撤回迁移…」，会先把目标数据复制回原路径并校验，再用真实目录替换 junction，最后删除目标副本（任一步失败保留原迁移状态，不会丢数据）；目录内的嵌套符号链接会随迁移/撤回一起保留并在新位置重建。支持**卸载增强**：列表可按住 Ctrl / Shift 多选后「批量卸载…」（逐个运行卸载程序并汇总残留一次确认）；「卸载软件…」调用软件自带卸载程序，卸载前先记录快照（4 个卸载注册表视图的键集合 + AppData / ProgramData / 桌面 / 开始菜单等根目录子项，并把该软件的卸载登记项导出到 `backups\uninstall-<时间>-<名称>-key.reg`，快照 JSON 存 `backups\uninstall-snapshots\`），卸载结束后按规则 + 快照差分扫描残留——卸载前已有、卸载后仍在的目录与快捷方式标为「快照匹配」，与该软件登记在同一安装目录下的其它卸载项标为「同目录登记项」（默认不勾），由你勾选后清理（文件移入回收站，注册表项先备份到 `backups\` 再删除）。卸载程序缺失或损坏的软件可用「强制清理…」：不运行卸载程序，直接把它自己的卸载登记项与相关残留列出来确认清理。与垃圾清理页重复的通用缓存已在档案中用 `chromiumSkip` / 去除重复项处理，不会在两个页面重复清理。没有档案的软件走通用推断（按名称匹配 AppData/Documents 目录）。软件列表加载、缓存扫描与清理、迁移、撤回迁移、卸载（含批量卸载）与强制清理全部在后台线程执行，窗口保持响应、进度条实时刷新。 |
+| **其他盘清理** | 选择非系统盘：查看顶层文件夹及大小；把 `category = otherdrive` 的通用规则模板（`@DRIVE@` 占位符）套用到所选盘；扫描与清理在后台线程执行，窗口不冻结。 |
+| **驱动包管理** | 列出第三方（OEM）驱动包（`pnputil /enum-drivers`）：发布名 / 原始 INF / 提供程序 / 类别 / 版本 / 日期 / 大小 / 状态（使用中、有设备绑定（未启动）、未使用、启动关键类、旧版本），支持搜索与「只看未使用」（只选没有任何设备绑定的包）。勾选后可**导出备份**（`/export-driver`）或**删除**（`/delete-driver`，使用中或仍绑定设备的包需显式允许强制删除；默认先导出备份到 `backups\drivers\<时间戳>\`，备份失败的包不删；系统保护开启时默认删除前再用 `Checkpoint-Computer` 创建系统还原点）；**从备份恢复**（`/add-driver *.inf /install`）或**安装驱动**（任选一个 `.inf` 文件，`/add-driver <file.inf> /install`）。启动关键类（SCSIAdapter / HDC / Volume / VolumeSnapshot）禁止删除。旧的实验性 `sys-driverstore` 清理规则已移除，驱动包统一在此页管理。枚举、导出、删除、恢复与安装都在后台线程执行：切入页面先显示界面再后台填充列表，操作期间窗口保持响应、进度条逐包刷新。 |
 | **设置** | 主题（跟随系统 / 浅色 / 深色）、显示已停用规则、包含商店应用、以管理员重启、打开日志与报告、关于；**自动清理计划任务**：状态行 +「计划任务…」对话框，可选频率（每天 / 每周一至周日）、时间、清理范围（仅安全默认项 / 安全 + 注意项 / 全部）、文件年龄，实时显示将写入任务的命令行；可创建 / 更新、删除、立即运行一次，并显示下次运行时间。任务名 `CleanC-AutoClean`，以当前用户最高权限运行（仅当前用户登录时），使用电池也执行、错过后开机补跑、4 小时上限，实际执行 `CleanC.exe -AutoClean -Tier N [-Age N]`。**更新检查**：启动时自动检查 GitHub 最新 Release（可在设置关闭），发现新版本时在左侧栏显示链接，也可手动「检查更新」并打开发布页。 |
+
+## 界面响应性
+
+所有耗时操作都在后台线程执行，界面线程只负责绘制、弹确认框和回填结果，因此卸载、清理、迁移和驱动包操作期间窗口始终可以重绘、拖动和切换：
+
+- `src\UiAsync.cs`：`UiAsync.Run(form, work, onError)` 在后台线程运行任务，`UiAsync.Post(form, action)` 用 `BeginInvoke` 把进度、状态与结果写回界面（窗体已销毁时静默丢弃）。
+- 后台线程不直接访问控件：需要的值（列表项路径、规则对象、`a.Form.Handle` 等）先在界面线程取成局部变量再传入；完成后的刷新、弹窗、重建列表统一在 `Post` 的回调里做。
+- 每页一个忙碌标志（清理页 `running`、软件页 `appBusy` / `appsLoading`、着色器页 `shaderBusy`、其他盘页 `driveBusy`、驱动包页 `busy`），由 `UpdateBusyState()` / `RefreshAppButtons()` / `UpdateShaderBusy()` / `UpdateDriveBusy()` / `SetBusy()` 统一计算按钮、列表与勾选的可用状态，防止操作进行中重入。
+- 软件列表与驱动包枚举带代次号，过期结果自动丢弃；卸载后注册表项消失，再在后台等最多 8 秒稳定；卸载器等待在后台每 120 ms 轮询一次并结合子进程活动判定（上限 15 分钟）。
+- 不再用 `Application.DoEvents()` 循环或界面线程 `Thread.Sleep` 轮询换取“响应性”（只有自检截图流程与软件页筛选切换保留 `DoEvents`）。
 
 ## 界面截图
 
@@ -72,7 +82,7 @@ CleanC.exe -AutoClean -Tier 2 -Age 7
 
 | 文件 | 说明 |
 | --- | --- |
-| `src\*.cs` | **GUI 源码**（C# 5 / WinForms，用系统自带的 .NET Framework `csc.exe` 编译）：`Program.cs` 入口与自检、`App.cs` 主窗体（顶栏 / 侧边导航 / 状态栏 / 主题引擎 / 设置 / 更新检查调度）、`PageClean.cs` `PageShader.cs` `PageApps.cs` `PageDrives.cs` `PageDrivers.cs` `PageSettings.cs` 六个页面、`DriverStore.cs` 驱动包枚举/导出/删除/还原（pnputil 封装）、`Engine1.cs` + `Engine2.cs` + `Engine3.cs` 清理引擎（规则加载 / 安全校验 / 测量 / 清理 / 迁移与撤回 / 着色器 / 档案 / 已装软件 / 驱动器 / 卸载与残留清理）、`UpdateCheck.cs` GitHub Release 更新检查、`LeftoverDialog.cs` 卸载残留勾选对话框、`EngineAge.cs` 文件年龄过滤与明细枚举、`PreviewDialog.cs` 明细预览对话框、`ScheduleDialog.cs` + `SchedTask.cs` 计划任务对话框与 schtasks 封装、`AutoClean.cs` 无界面清理入口、`Model.cs` 数据类、`Json.cs` JSON 解析与写入、`Native.cs` Win32 互操作。编译进 `dist\CleanC.exe`。 |
+| `src\*.cs` | **GUI 源码**（C# 5 / WinForms，用系统自带的 .NET Framework `csc.exe` 编译）：`Program.cs` 入口与自检、`App.cs` 主窗体（顶栏 / 侧边导航 / 状态栏 / 主题引擎 / 设置 / 更新检查调度）、`PageClean.cs` `PageShader.cs` `PageApps.cs` `PageDrives.cs` `PageDrivers.cs` `PageSettings.cs` 六个页面、`DriverStore.cs` 驱动包枚举/导出/删除/还原（pnputil 封装）、`Engine1.cs` + `Engine2.cs` + `Engine3.cs` 清理引擎（规则加载 / 安全校验 / 测量 / 清理 / 迁移与撤回 / 着色器 / 档案 / 已装软件 / 驱动器 / 卸载与残留清理）、`UpdateCheck.cs` GitHub Release 更新检查、`LeftoverDialog.cs` 卸载残留勾选对话框、`EngineAge.cs` 文件年龄过滤与明细枚举、`PreviewDialog.cs` 明细预览对话框、`ScheduleDialog.cs` + `SchedTask.cs` 计划任务对话框与 schtasks 封装、`AutoClean.cs` 无界面清理入口、`UiAsync.cs` 后台线程执行与回界面调度、`Model.cs` 数据类、`Json.cs` JSON 解析与写入、`Native.cs` Win32 互操作。编译进 `dist\CleanC.exe`。 |
 | `CleanCEngine.ps1` | 命令行 `CleanC.ps1` 使用的共享库（点源使用）：规则加载/校验、测量、清理、回收站/DISM/事件日志/还原点、目录迁移、着色器项、软件档案、软件识别、其他盘展开。GUI 用 `src\` 里的 C# 移植版，不再加载本文件。 |
 | `rules.default.json` | 通用规则表（schema 2）：125 条，9 类别。 |
 | `rules.local.json` | 本机专属规则（同格式，同 id 覆盖默认规则）。 |
@@ -197,3 +207,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File discover.ps1 -MinMB 20
 3. 正在运行的软件会占住文件：日志里标 `[!] N locked`，属正常现象。
 4. **`C:\Windows\Installer`、`WinSxS`、`WindowsApps` 永远不要手工删**，清理规则也不碰驱动仓库（`Windows\System32\DriverStore`）；只有「驱动包管理」页在明确勾选并确认后才会经 `pnputil` 卸载驱动包（默认先导出备份、系统保护可用时创建还原点，可再从备份还原）。引擎另有保护清单（`System32`/`SysWOW64`、`$Recycle.Bin`、`Windows.old`、用户主目录关键文件夹、`%LOCALAPPDATA%\DLSS Swapper`、Riot 安装账本等），`check-project.ps1` 有 Riot 账本回归检查。
 5. `dist\` 必须整份复制：`CleanC.exe` 运行时要从同目录读取各个 JSON、`logo64.png`（顶栏 logo）和 `CleanC.ico`；命令行 `CleanC.ps1` 还需要 `CleanCEngine.ps1`。少了数据文件 exe 起不来。
+6. **界面线程不做耗时工作**。新增功能时，凡是可能超过几十毫秒的引擎调用（文件枚举、pnputil、robocopy、等卸载器）一律包进 `UiAsync.Run`，用 `UiAsync.Post` 回界面更新进度与结果；不要在界面线程 `Thread.Sleep`，也不要用 `Application.DoEvents()` 循环。有界面线程依赖的步骤（确认框、残留勾选框、`ShowMsg`）留在 `Post` 的回调里。后台线程里不能直接读控件（包括 `ListViewItem.SubItems`、`ComboBox.SelectedItem`）。
