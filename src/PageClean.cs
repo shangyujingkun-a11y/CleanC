@@ -146,16 +146,20 @@ namespace CleanC
 
             btnSafe = new Button();
             btnSafe.Text = app.T("clean.safeOnly");
+            // Measured width: the label is longer than the other toolbar captions and used to wrap.
+            int wSafe = TextRenderer.MeasureText(btnSafe.Text, app.FontBase).Width + 26;
+            if (wSafe < 86) wSafe = 86;
             btnSafe.Location = new Point(396, 8);
-            btnSafe.Size = new Size(86, 28);
+            btnSafe.Size = new Size(wSafe, 28);
             pCleanBtns.Controls.Add(btnSafe);
 
             btnClean = new Button();
             btnClean.Text = app.T("clean.cleanButton");
             btnClean.Tag = "accent";
-            btnClean.Location = new Point(486, 8);
+            btnClean.Location = new Point(btnSafe.Right + 4, 8);
             btnClean.Size = new Size(108, 28);
             pCleanBtns.Controls.Add(btnClean);
+            pCleanBtns.Width = btnClean.Right + 6;
 
             // --- options strip
             ageDays = app.SettingInt("cleanAgeDays", 0);

@@ -85,8 +85,9 @@ namespace CleanC
 
             Button btnDelete = new Button();
             btnDelete.Text = a.T("apps.leftoverDelete");
-            btnDelete.Location = new Point(708, 432);
-            btnDelete.Size = new Size(138, 32);
+            btnDelete.Font = a.FontBold;
+            btnDelete.Location = new Point(686, 430);
+            btnDelete.Size = new Size(160, 34);
             btnDelete.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             btnDelete.FlatStyle = FlatStyle.Flat;
             btnDelete.BackColor = a.P("accent");
@@ -112,15 +113,18 @@ namespace CleanC
             };
             Controls.Add(btnDelete);
 
+            // Secondary action: small and muted, parked at the opposite corner so it is
+            // hard to hit by accident when aiming for the primary delete button.
             Button btnKeep = new Button();
             btnKeep.Text = a.T("apps.leftoverKeep");
-            btnKeep.Location = new Point(578, 432);
-            btnKeep.Size = new Size(120, 32);
-            btnKeep.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            btnKeep.Location = new Point(14, 436);
+            btnKeep.Size = new Size(104, 26);
+            btnKeep.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             btnKeep.FlatStyle = FlatStyle.Flat;
-            btnKeep.BackColor = a.P("btn");
-            btnKeep.ForeColor = a.P("fg");
-            btnKeep.FlatAppearance.BorderColor = a.P("border");
+            btnKeep.FlatAppearance.BorderSize = 0;
+            btnKeep.BackColor = a.P("panel");
+            btnKeep.ForeColor = a.P("muted");
+            btnKeep.FlatAppearance.BorderColor = a.P("panel");
             btnKeep.FlatAppearance.MouseOverBackColor = a.P("btnHover");
             btnKeep.DialogResult = DialogResult.Cancel;
             Controls.Add(btnKeep);
