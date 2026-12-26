@@ -37,6 +37,7 @@ namespace CleanC
         private int ageDays = 0;
         private bool restorePointAvailable = true;
         private bool scanning = false;
+        private bool running = false;
         private volatile int scanGen = 0;
 
         // --- body
@@ -363,7 +364,7 @@ namespace CleanC
                 try
                 {
                     Rule sel = SelectedRule();
-                    if (sel != null && !scanning && Engine.RuleSupportsPreview(sel)) ShowPreview();
+                    if (sel != null && !scanning && !running && Engine.RuleSupportsPreview(sel)) ShowPreview();
                 }
                 catch (Exception ex) { app.LogStart("clean preview error: " + ex.Message); }
             };
@@ -444,7 +445,7 @@ namespace CleanC
             if (restorePointAvailable)
             {
                 chkRestorePt.Text = app.T("clean.restorePointBefore");
-                chkRestorePt.Enabled = !scanning;
+                chkRestorePt.Enabled = !scanning && !running;
             }
             else
             {
@@ -456,9 +457,14 @@ namespace CleanC
 
         private void UpdateBusyState()
         {
-            if (btnScan != null) btnScan.Enabled = !scanning;
-            if (btnClean != null) btnClean.Enabled = !scanning;
-            if (btnPreview != null) btnPreview.Enabled = !scanning;
+            bool busy = scanning || running;
+            if (btnScan != null) btnScan.Enabled = !busy;
+            if (btnClean != null) btnClean.Enabled = !busy;
+            if (btnPreview != null) btnPreview.Enabled = !busy;
+            if (btnAll != null) btnAll.Enabled = !busy;
+            if (btnNone != null) btnNone.Enabled = !busy;
+            if (btnSafe != null) btnSafe.Enabled = !busy;
+            if (cmbAge != null) cmbAge.Enabled = !busy;
             RefreshRestorePointOption();
         }
 
@@ -472,7 +478,7 @@ namespace CleanC
 
         private void ShowPreview()
         {
-            if (scanning) return;
+            if (scanning || running) return;
             Rule rule = SelectedRule();
             if (rule == null) { app.ShowMsg(app.T("clean.previewNeedSelection"), "info"); return; }
             if (!Engine.RuleSupportsPreview(rule)) { app.ShowMsg(app.T("clean.previewNotApplicable"), "info"); return; }
@@ -668,7 +674,7 @@ namespace CleanC
 
         private void StartScan()
         {
-            if (scanning) return;
+            if (scanning || running) return;
             List<Rule> rules = new List<Rule>();
             foreach (Rule r in GetVisibleRules())
             {
@@ -739,6 +745,7 @@ namespace CleanC
 
         private void StartRun()
         {
+            if (scanning || running) return;
             List<Rule> sel = new List<Rule>();
             foreach (Rule r in GetVisibleRules())
             {
@@ -758,77 +765,112 @@ namespace CleanC
             if (wantRp) msg = msg + "\r\n\r\n" + app.T("clean.confirmRestorePoint");
             if (!app.ShowAsk(msg, "warn")) return;
 
-            int i = 0;
-            double totalFreed = 0.0;
-            int totalLocked = 0;
-            int errors = 0;
-            List<string> logLines = new List<string>();
-            string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-            logLines.Add("==== CleanC clean " + stamp + " ====");
-            if (ageDays > 0) logLines.Add("[age] minAgeDays=" + ageDays);
-            string rpFailed = "";
-            if (wantRp)
+            int useAge = ageDays;
+            int total = sel.Count;
+            running = true;
+            UpdateBusyState();
+            app.SetProgress(0, total);
+            if (wantRp) app.SetStatus(app.T("clean.restorePointCreating"));
+            else app.SetStatus(app.T("status.cleaningRule") + " 0/" + total);
+
+            // All deletion work runs on a worker thread; the UI only receives progress posts,
+            // so the window keeps repainting and responding during slow rules.
+            UiAsync.Run(app.Form, delegate()
             {
-                app.SetStatus(app.T("clean.restorePointCreating"));
-                Application.DoEvents();
-                string rpOut;
-                bool rpOk;
-                try { rpOk = DriverStore.CreateRestorePoint("CleanC: before cleaning " + sel.Count + " item(s)", out rpOut); }
-                catch (Exception ex) { rpOk = false; rpOut = ex.Message; }
-                if (rpOk) logLines.Add("[restore point] created");
-                else
+                double totalFreed = 0.0;
+                int totalLocked = 0;
+                int errors = 0;
+                List<string> logLines = new List<string>();
+                string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                logLines.Add("==== CleanC clean " + stamp + " ====");
+                if (useAge > 0) logLines.Add("[age] minAgeDays=" + useAge);
+                string rpFailed = "";
+                if (wantRp)
                 {
-                    rpFailed = rpOut ?? "";
-                    logLines.Add("[restore point] FAILED " + rpFailed);
+                    string rpOut;
+                    bool rpOk;
+                    try { rpOk = DriverStore.CreateRestorePoint("CleanC: before cleaning " + total + " item(s)", out rpOut); }
+                    catch (Exception ex) { rpOk = false; rpOut = ex.Message; }
+                    if (rpOk) logLines.Add("[restore point] created");
+                    else
+                    {
+                        rpFailed = rpOut ?? "";
+                        logLines.Add("[restore point] FAILED " + rpFailed);
+                    }
                 }
-            }
-            foreach (Rule r in sel)
-            {
-                i++;
-                app.SetProgress(i, sel.Count);
-                app.SetStatus(app.T("status.cleaningRule") + " " + i + "/" + sel.Count + "  " + (r.Desc ?? ""));
-                Application.DoEvents();
-                string id = r.Id ?? "";
+                int i = 0;
+                foreach (Rule r in sel)
+                {
+                    i++;
+                    int idx = i;
+                    Rule cur = r;
+                    UiAsync.Post(app.Form, delegate()
+                    {
+                        app.SetProgress(idx, total);
+                        app.SetStatus(app.T("status.cleaningRule") + " " + idx + "/" + total + "  " + (cur.Desc ?? ""));
+                    });
+                    string id = r.Id ?? "";
+                    try
+                    {
+                        RuleResult res = Engine.InvokeCleanRule(cur, true, null, useAge);
+                        totalFreed += res.FreedMB;
+                        totalLocked += res.Locked;
+                        logLines.Add(string.Format("[{0}] {1}  freed={2} MB  locked={3}  note={4}", id, cur.Desc ?? "", res.FreedMB, res.Locked, res.Note ?? ""));
+                    }
+                    catch (Exception ex)
+                    {
+                        errors++;
+                        logLines.Add(string.Format("[{0}] ERROR {1}", id, ex.Message));
+                    }
+                }
+                logLines.Add(string.Format("---- total freed {0} MB, locked {1}, errors {2}", Math.Round(totalFreed, 1), totalLocked, errors));
+                string text = string.Join("\r\n", logLines.ToArray()) + "\r\n";
+                try { File.AppendAllText(app.LogPath, text, new UTF8Encoding(true)); } catch { }
                 try
                 {
-                    RuleResult res = Engine.InvokeCleanRule(r, true, null, ageDays);
-                    totalFreed += res.FreedMB;
-                    totalLocked += res.Locked;
-                    logLines.Add(string.Format("[{0}] {1}  freed={2} MB  locked={3}  note={4}", id, r.Desc ?? "", res.FreedMB, res.Locked, res.Note ?? ""));
-                    cleanSizes[id] = 0.0;
-                    cleanKnown[id] = false;
-                    if (ageDays > 0 && Engine.RuleSupportsAge(r)) cleanNotes[id] = string.Format(app.T("clean.keptNewerNote"), ageDays);
+                    if (!Engine.PathExists(app.ReportDir)) Directory.CreateDirectory(app.ReportDir);
+                    string rf = Path.Combine(app.ReportDir, "clean-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
+                    File.WriteAllText(rf, text, new UTF8Encoding(true));
                 }
-                catch (Exception ex)
+                catch { }
+                double freed = totalFreed;
+                int locked = totalLocked;
+                int errCount = errors;
+                string rpFail = rpFailed;
+                UiAsync.Post(app.Form, delegate()
                 {
-                    errors++;
-                    logLines.Add(string.Format("[{0}] ERROR {1}", id, ex.Message));
-                }
-            }
-            app.ResetProgress();
-            logLines.Add(string.Format("---- total freed {0} MB, locked {1}, errors {2}", Math.Round(totalFreed, 1), totalLocked, errors));
-            string text = string.Join("\r\n", logLines.ToArray()) + "\r\n";
-            try { File.AppendAllText(app.LogPath, text, new UTF8Encoding(true)); } catch { }
-            try
+                    running = false;
+                    app.ResetProgress();
+                    foreach (Rule r in sel)
+                    {
+                        string id = r.Id ?? "";
+                        cleanSizes[id] = 0.0;
+                        cleanKnown[id] = false;
+                        if (useAge > 0 && Engine.RuleSupportsAge(r)) cleanNotes[id] = string.Format(app.T("clean.keptNewerNote"), useAge);
+                    }
+                    RebuildList();
+                    app.UpdateHeaderInfo();
+                    UpdateBusyState();
+                    string done = string.Format(app.T("clean.done"), total, App.FormatSize(freed), locked);
+                    if (errCount > 0) done = done + "  " + string.Format(app.T("clean.doneErrors"), errCount);
+                    if (rpFail.Length > 0)
+                    {
+                        string rp1 = rpFail;
+                        int nl = rp1.IndexOf('\n');
+                        if (nl >= 0) rp1 = rp1.Substring(0, nl).Trim();
+                        done = done + "  " + string.Format(app.T("clean.restorePointFailed"), rp1);
+                    }
+                    app.SetStatus(done);
+                    app.ShowMsg(done, "info");
+                });
+            }, delegate(Exception ex)
             {
-                if (!Engine.PathExists(app.ReportDir)) Directory.CreateDirectory(app.ReportDir);
-                string rf = Path.Combine(app.ReportDir, "clean-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
-                File.WriteAllText(rf, text, new UTF8Encoding(true));
-            }
-            catch { }
-            RebuildList();
-            app.UpdateHeaderInfo();
-            string done = string.Format(app.T("clean.done"), sel.Count, App.FormatSize(totalFreed), totalLocked);
-            if (errors > 0) done = done + "  " + string.Format(app.T("clean.doneErrors"), errors);
-            if (rpFailed.Length > 0)
-            {
-                string rp1 = rpFailed;
-                int nl = rp1.IndexOf('\n');
-                if (nl >= 0) rp1 = rp1.Substring(0, nl).Trim();
-                done = done + "  " + string.Format(app.T("clean.restorePointFailed"), rp1);
-            }
-            app.SetStatus(done);
-            app.ShowMsg(done, "info");
+                running = false;
+                app.ResetProgress();
+                UpdateBusyState();
+                app.SetStatus(app.T("status.ready"));
+                app.ShowMsg(ex.Message, "error");
+            });
         }
 
         // ---------------------------------------------------------------- list events

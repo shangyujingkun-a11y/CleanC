@@ -53,6 +53,7 @@ namespace CleanC
         private Dictionary<string, bool> ShaderScanned = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, string> ShaderStatus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private bool ShaderRendering = false;
+        private bool shaderBusy = false;
 
         // ---------------------------------------------------------------- construction
 
@@ -343,6 +344,18 @@ namespace CleanC
 
         // ---------------------------------------------------------------- helpers
 
+        private void UpdateShaderBusy()
+        {
+            bool busy = shaderBusy;
+            if (btnShScan != null) btnShScan.Enabled = !busy;
+            if (btnShClean != null) btnShClean.Enabled = !busy;
+            if (btnShMigrate != null) btnShMigrate.Enabled = !busy;
+            if (btnShPick != null) btnShPick.Enabled = !busy;
+            if (btnShAll != null) btnShAll.Enabled = !busy;
+            if (btnShNone != null) btnShNone.Enabled = !busy;
+            if (ShaderList != null) ShaderList.Enabled = !busy;
+        }
+
         private void AppendLog(List<string> lines)
         {
             try
@@ -523,61 +536,115 @@ namespace CleanC
 
         private void StartShaderScan()
         {
+            if (shaderBusy) return;
             List<ShaderItem> items = EnabledItems();
-            int i = 0;
+            if (items.Count == 0) return;
+            int total = items.Count;
+            shaderBusy = true;
+            UpdateShaderBusy();
             a.SetStatus(a.T("status.scanning"));
-            foreach (ShaderItem it in items)
+            a.SetProgress(0, total);
+            UiAsync.Run(a.Form, delegate()
             {
-                i++;
-                a.SetProgress(i, items.Count);
-                a.SetStatus(a.T("status.scanningRule") + " " + i.ToString() + "/" + items.Count.ToString() + "  " + it.Desc);
-                Application.DoEvents();
-                string id = it.Id;
-                try
+                int i = 0;
+                foreach (ShaderItem it in items)
                 {
-                    if (it.Migratable)
+                    i++;
+                    int idx = i;
+                    ShaderItem cur = it;
+                    UiAsync.Post(a.Form, delegate()
                     {
-                        string p = Environment.ExpandEnvironmentVariables(it.Path ?? "");
-                        LinkState st = Engine.GetLinkState(p);
-                        if (!st.Exists)
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.scanningRule") + " " + idx.ToString() + "/" + total.ToString() + "  " + cur.Desc);
+                    });
+                    string id = cur.Id;
+                    LinkState lstate = default(LinkState);
+                    bool lOk = false;
+                    MeasureResult mres = default(MeasureResult);
+                    if (cur.Migratable)
+                    {
+                        try
                         {
-                            ShaderStatus[id] = a.T("shader.stMissing");
-                            ShaderSizes[id] = 0.0;
-                            ShaderKnown[id] = true;
+                            string p = Environment.ExpandEnvironmentVariables(cur.Path ?? "");
+                            lstate = Engine.GetLinkState(p);
+                            lOk = true;
                         }
-                        else if (st.IsLink)
-                        {
-                            ShaderStatus[id] = a.T("shader.stMoved") + " -> " + st.Target;
-                            ShaderSizes[id] = st.MB;
-                            ShaderKnown[id] = true;
-                        }
-                        else
-                        {
-                            ShaderStatus[id] = a.T("shader.stLocal");
-                            ShaderSizes[id] = st.MB;
-                            ShaderKnown[id] = true;
-                        }
+                        catch { lOk = false; }
                     }
                     else
                     {
-                        Rule r = Engine.ShaderRule(it);
-                        MeasureResult m = Engine.MeasureRule(r);
-                        ShaderSizes[id] = m.MB;
-                        ShaderKnown[id] = m.Known;
-                        ShaderStatus[id] = a.T("shader.stCleanOnly");
+                        try
+                        {
+                            Rule r = Engine.ShaderRule(cur);
+                            mres = Engine.MeasureRule(r);
+                        }
+                        catch { mres = default(MeasureResult); }
                     }
+                    LinkState ls = lstate;
+                    MeasureResult mr = mres;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        try
+                        {
+                            if (cur.Migratable)
+                            {
+                                if (!lOk)
+                                {
+                                    ShaderSizes[id] = 0.0;
+                                    ShaderKnown[id] = false;
+                                }
+                                else if (!ls.Exists)
+                                {
+                                    ShaderStatus[id] = a.T("shader.stMissing");
+                                    ShaderSizes[id] = 0.0;
+                                    ShaderKnown[id] = true;
+                                }
+                                else if (ls.IsLink)
+                                {
+                                    ShaderStatus[id] = a.T("shader.stMoved") + " -> " + (ls.Target ?? "");
+                                    ShaderSizes[id] = ls.MB;
+                                    ShaderKnown[id] = true;
+                                }
+                                else
+                                {
+                                    ShaderStatus[id] = a.T("shader.stLocal");
+                                    ShaderSizes[id] = ls.MB;
+                                    ShaderKnown[id] = true;
+                                }
+                            }
+                            else
+                            {
+                                ShaderSizes[id] = mr.MB;
+                                ShaderKnown[id] = mr.Known;
+                                ShaderStatus[id] = a.T("shader.stCleanOnly");
+                            }
+                        }
+                        catch
+                        {
+                            ShaderSizes[id] = 0.0;
+                            ShaderKnown[id] = false;
+                        }
+                        ShaderScanned[id] = true;
+                    });
                 }
-                catch
+                UiAsync.Post(a.Form, delegate()
                 {
-                    ShaderSizes[id] = 0.0;
-                    ShaderKnown[id] = false;
-                }
-                ShaderScanned[id] = true;
-            }
-            a.ResetProgress();
-            RebuildShaderList();
-            a.SetStatus(string.Format(a.T("shader.statusSummary"), EnabledItems().Count));
-            Application.DoEvents();
+                    shaderBusy = false;
+                    UpdateShaderBusy();
+                    a.ResetProgress();
+                    RebuildShaderList();
+                    a.SetStatus(string.Format(a.T("shader.statusSummary"), EnabledItems().Count));
+                });
+            }, delegate(Exception ex)
+            {
+                UiAsync.Post(a.Form, delegate()
+                {
+                    shaderBusy = false;
+                    UpdateShaderBusy();
+                    a.ResetProgress();
+                    a.LogStart("shader scan error: " + ex.Message);
+                });
+            });
         }
 
         private List<ShaderItem> GetShaderSelectedItems()
@@ -593,49 +660,80 @@ namespace CleanC
 
         private void StartShaderClean()
         {
+            if (shaderBusy) return;
             List<ShaderItem> sel = GetShaderSelectedItems();
             if (sel.Count == 0) { a.ShowMsg(a.T("clean.noneSelected"), "info"); return; }
             string msg = string.Format(a.T("shader.confirmClean"), sel.Count);
             if (!a.ShowAsk(msg, "warn")) return;
-            int i = 0;
-            double freed = 0.0;
-            int locked = 0;
-            int errors = 0;
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC shader clean " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
-            foreach (ShaderItem it in sel)
+            int total = sel.Count;
+            shaderBusy = true;
+            UpdateShaderBusy();
+            a.SetProgress(0, total);
+            a.SetStatus(a.T("status.cleaningRule") + " 0/" + total);
+            UiAsync.Run(a.Form, delegate()
             {
-                i++;
-                a.SetProgress(i, sel.Count);
-                a.SetStatus(a.T("status.cleaningRule") + " " + i.ToString() + "/" + sel.Count.ToString() + "  " + it.Desc);
-                Application.DoEvents();
-                try
+                int i = 0;
+                double freed = 0.0;
+                int locked = 0;
+                int errors = 0;
+                List<string> logLines = new List<string>();
+                logLines.Add("==== CleanC shader clean " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+                foreach (ShaderItem it in sel)
                 {
-                    Rule r = Engine.ShaderRule(it);
-                    RuleResult res = Engine.InvokeCleanRule(r, true, null);
-                    freed += res.FreedMB;
-                    locked += res.Locked;
-                    logLines.Add(string.Format("[{0}] {1}  freed={2} MB  locked={3}", it.Id, it.Desc, res.FreedMB, res.Locked));
+                    i++;
+                    int idx = i;
+                    ShaderItem cur = it;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.cleaningRule") + " " + idx.ToString() + "/" + total.ToString() + "  " + cur.Desc);
+                    });
+                    try
+                    {
+                        Rule r = Engine.ShaderRule(cur);
+                        RuleResult res = Engine.InvokeCleanRule(r, true, null);
+                        freed += res.FreedMB;
+                        locked += res.Locked;
+                        logLines.Add(string.Format("[{0}] {1}  freed={2} MB  locked={3}", cur.Id, cur.Desc, res.FreedMB, res.Locked));
+                    }
+                    catch (Exception ex)
+                    {
+                        errors++;
+                        logLines.Add(string.Format("[{0}] ERROR {1}", cur.Id, ex.Message));
+                    }
                 }
-                catch (Exception ex)
+                AppendLog(logLines);
+                double f = freed;
+                int l = locked;
+                int errs = errors;
+                UiAsync.Post(a.Form, delegate()
                 {
-                    errors++;
-                    logLines.Add(string.Format("[{0}] ERROR {1}", it.Id, ex.Message));
-                }
-                ShaderScanned[it.Id] = false;
-            }
-            a.ResetProgress();
-            AppendLog(logLines);
-            ShaderScanned.Clear();
-            StartShaderScan();
-            a.UpdateHeaderInfo();
-            string done = string.Format(a.T("shader.cleanDone"), sel.Count, App.FormatSize(freed), locked);
-            if (errors > 0) done += "  " + string.Format(a.T("clean.doneErrors"), errors);
-            a.ShowMsg(done, "info");
+                    a.ResetProgress();
+                    shaderBusy = false;
+                    UpdateShaderBusy();
+                    ShaderScanned.Clear();
+                    StartShaderScan();
+                    a.UpdateHeaderInfo();
+                    string done = string.Format(a.T("shader.cleanDone"), total, App.FormatSize(f), l);
+                    if (errs > 0) done += "  " + string.Format(a.T("clean.doneErrors"), errs);
+                    a.ShowMsg(done, "info");
+                });
+            }, delegate(Exception ex)
+            {
+                UiAsync.Post(a.Form, delegate()
+                {
+                    shaderBusy = false;
+                    UpdateShaderBusy();
+                    a.ResetProgress();
+                    a.LogStart("shader clean error: " + ex.Message);
+                    a.ShowMsg(ex.Message, "error");
+                });
+            });
         }
 
         private void StartShaderMigrate()
         {
+            if (shaderBusy) return;
             List<ShaderItem> sel = new List<ShaderItem>();
             foreach (ShaderItem it in GetShaderSelectedItems())
             {
@@ -649,50 +747,80 @@ namespace CleanC
             string root = a.SettingStr("shaderTarget");
             string msg = string.Format(a.T("shader.confirmMigrate"), sel.Count, root);
             if (!a.ShowAsk(msg, "warn")) return;
-            int i = 0;
-            int moved = 0;
-            int failed = 0;
-            List<string> details = new List<string>();
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC shader migrate " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " -> " + root + " ====");
-            foreach (ShaderItem it in sel)
+            int total = sel.Count;
+            shaderBusy = true;
+            UpdateShaderBusy();
+            a.SetProgress(0, total);
+            a.SetStatus(a.T("status.migratingRule") + " 0/" + total);
+            UiAsync.Run(a.Form, delegate()
             {
-                i++;
-                a.SetProgress(i, sel.Count);
-                a.SetStatus(a.T("status.migratingRule") + " " + i.ToString() + "/" + sel.Count.ToString() + "  " + it.Desc);
-                Application.DoEvents();
-                MoveResult r = Engine.MoveShaderItem(it, root, true, false);
-                if (r.Status == "moved")
+                int i = 0;
+                int moved = 0;
+                int failed = 0;
+                List<string> details = new List<string>();
+                List<string> logLines = new List<string>();
+                logLines.Add("==== CleanC shader migrate " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " -> " + root + " ====");
+                foreach (ShaderItem it in sel)
                 {
-                    moved++;
-                    logLines.Add(string.Format("[{0}] moved -> {1}", it.Id, r.Message));
-                    details.Add("[OK] " + it.Name + " -> " + r.Target);
+                    i++;
+                    int idx = i;
+                    ShaderItem cur = it;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.migratingRule") + " " + idx.ToString() + "/" + total.ToString() + "  " + cur.Desc);
+                    });
+                    MoveResult r = Engine.MoveShaderItem(cur, root, true, false);
+                    if (r.Status == "moved")
+                    {
+                        moved++;
+                        logLines.Add(string.Format("[{0}] moved -> {1}", cur.Id, r.Message));
+                        details.Add("[OK] " + cur.Name + " -> " + r.Target);
+                    }
+                    else if (r.Status == "already")
+                    {
+                        moved++;
+                        logLines.Add(string.Format("[{0}] already -> {1}", cur.Id, r.Message));
+                        details.Add("[OK] " + cur.Name + " : " + a.T("shader.rAlready"));
+                    }
+                    else
+                    {
+                        failed++;
+                        logLines.Add(string.Format("[{0}] FAILED {1}", cur.Id, r.Message));
+                        details.Add("[FAIL] " + cur.Name + " : " + r.Message);
+                    }
                 }
-                else if (r.Status == "already")
+                AppendLog(logLines);
+                int mv = moved;
+                int fl = failed;
+                List<string> det = details;
+                UiAsync.Post(a.Form, delegate()
                 {
-                    moved++;
-                    logLines.Add(string.Format("[{0}] already -> {1}", it.Id, r.Message));
-                    details.Add("[OK] " + it.Name + " : " + a.T("shader.rAlready"));
-                }
-                else
-                {
-                    failed++;
-                    logLines.Add(string.Format("[{0}] FAILED {1}", it.Id, r.Message));
-                    details.Add("[FAIL] " + it.Name + " : " + r.Message);
-                }
-            }
-            a.ResetProgress();
-            AppendLog(logLines);
-            StartShaderScan();
-            string summary = string.Format(a.T("shader.migrateDone"), moved, failed);
-            string show = summary;
-            if (details.Count > 0)
+                    a.ResetProgress();
+                    shaderBusy = false;
+                    UpdateShaderBusy();
+                    StartShaderScan();
+                    string summary = string.Format(a.T("shader.migrateDone"), mv, fl);
+                    string show = summary;
+                    if (det.Count > 0)
+                    {
+                        List<string> keep = det.GetRange(0, Math.Min(12, det.Count));
+                        show = summary + "\r\n\r\n" + string.Join("\r\n", keep.ToArray());
+                    }
+                    if (fl > 0) a.ShowMsg(show, "warn");
+                    else a.ShowMsg(show, "info");
+                });
+            }, delegate(Exception ex)
             {
-                List<string> keep = details.GetRange(0, Math.Min(12, details.Count));
-                show = summary + "\r\n\r\n" + string.Join("\r\n", keep.ToArray());
-            }
-            if (failed > 0) a.ShowMsg(show, "warn");
-            else a.ShowMsg(show, "info");
+                UiAsync.Post(a.Form, delegate()
+                {
+                    shaderBusy = false;
+                    UpdateShaderBusy();
+                    a.ResetProgress();
+                    a.LogStart("shader migrate error: " + ex.Message);
+                    a.ShowMsg(ex.Message, "error");
+                });
+            });
         }
 
         private bool SelectShaderTarget()

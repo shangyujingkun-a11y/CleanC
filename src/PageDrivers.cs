@@ -26,6 +26,7 @@ namespace CleanC
         private bool loaded = false;
         private bool rendering = false;
         private bool busy = false;
+        private int loadGen = 0;
 
         private Label lblDrvSummary = null;
         private TextBox txtDrvSearch = null;
@@ -386,28 +387,56 @@ namespace CleanC
         private void ReloadPackages()
         {
             if (busy) return;
+            int gen = ++loadGen;
+            SetBusy(true);
             a.SetStatus(a.T("drivers.scanning"));
-            Application.DoEvents();
-            try
+            UiAsync.Run(a.Form, delegate()
             {
-                packages = DriverStore.Enumerate();
-                loaded = true;
-                HashSet<string> present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (DriverPackage p in packages) present.Add(p.PublishedName);
-                List<string> keys = new List<string>(checkedMap.Keys);
-                foreach (string k in keys)
+                List<DriverPackage> list = new List<DriverPackage>();
+                string errText = "";
+                try
                 {
-                    if (!present.Contains(k)) checkedMap.Remove(k);
+                    List<DriverPackage> raw = DriverStore.Enumerate();
+                    if (raw != null) list = raw;
                 }
-                RebuildList();
-                if (packages.Count == 0) a.SetStatus(a.T("drivers.emptyList"));
-                else a.SetStatus(string.Format(a.T("drivers.loaded"), packages.Count, App.FormatSize(TotalMB())));
-            }
-            catch (Exception ex)
+                catch (Exception ex)
+                {
+                    errText = ex.Message;
+                }
+                string err = errText;
+                UiAsync.Post(a.Form, delegate()
+                {
+                    if (gen != loadGen) return;
+                    SetBusy(false);
+                    if (err.Length > 0)
+                    {
+                        a.LogStart("drivers enum error: " + err);
+                        a.SetStatus(a.T("drivers.enumFailed"));
+                        return;
+                    }
+                    packages = list;
+                    loaded = true;
+                    HashSet<string> present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (DriverPackage p in packages) present.Add(p.PublishedName);
+                    List<string> keys = new List<string>(checkedMap.Keys);
+                    foreach (string k in keys)
+                    {
+                        if (!present.Contains(k)) checkedMap.Remove(k);
+                    }
+                    RebuildList();
+                    if (packages.Count == 0) a.SetStatus(a.T("drivers.emptyList"));
+                    else a.SetStatus(string.Format(a.T("drivers.loaded"), packages.Count, App.FormatSize(TotalMB())));
+                });
+            }, delegate(Exception ex)
             {
-                a.LogStart("drivers enum error: " + ex.Message);
-                a.SetStatus(a.T("drivers.enumFailed"));
-            }
+                UiAsync.Post(a.Form, delegate()
+                {
+                    if (gen != loadGen) return;
+                    SetBusy(false);
+                    a.LogStart("drivers enum error: " + ex.Message);
+                    a.SetStatus(a.T("drivers.enumFailed"));
+                });
+            });
         }
 
         private double TotalMB()
@@ -738,36 +767,60 @@ namespace CleanC
             List<string> failLines = new List<string>();
             List<string> logLines = new List<string>();
             logLines.Add("==== CleanC driver export " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " -> " + target + " ====");
+            int total = sel.Count;
             SetBusy(true);
             UpdateSummary();
-            int i = 0;
-            foreach (DriverPackage p in sel)
+            a.SetProgress(0, total);
+            UiAsync.Run(a.Form, delegate()
             {
-                i++;
-                a.SetProgress(i, sel.Count);
-                a.SetStatus(string.Format(a.T("drivers.exporting"), i, sel.Count) + "  " + p.PublishedName);
-                Application.DoEvents();
-                string sub = Path.Combine(target, SubFolderName(p));
-                string output;
-                if (DriverStore.ExportPackage(p.PublishedName, sub, out output))
+                int okN = 0;
+                List<string> fl = new List<string>();
+                int i = 0;
+                foreach (DriverPackage p in sel)
                 {
-                    ok++;
-                    logLines.Add("[" + p.PublishedName + "] exported -> " + sub);
+                    i++;
+                    int idx = i;
+                    DriverPackage cur = p;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(string.Format(a.T("drivers.exporting"), idx, total) + "  " + cur.PublishedName);
+                    });
+                    string sub = Path.Combine(target, SubFolderName(p));
+                    string output;
+                    if (DriverStore.ExportPackage(p.PublishedName, sub, out output))
+                    {
+                        okN++;
+                        logLines.Add("[" + p.PublishedName + "] exported -> " + sub);
+                    }
+                    else
+                    {
+                        string why = DriverStore.LastLine(output);
+                        fl.Add(p.PublishedName + ": " + why);
+                        logLines.Add("[" + p.PublishedName + "] export FAILED: " + why);
+                    }
                 }
-                else
+                int okv = okN;
+                UiAsync.Post(a.Form, delegate()
                 {
-                    string why = DriverStore.LastLine(output);
-                    failLines.Add(p.PublishedName + ": " + why);
-                    logLines.Add("[" + p.PublishedName + "] export FAILED: " + why);
-                }
-            }
-            a.ResetProgress();
-            AppendLog(logLines);
-            SetBusy(false);
-            RebuildList();
-            string msg = string.Format(a.T("drivers.exportDone"), ok, failLines.Count, target);
-            if (failLines.Count > 0) msg += "\r\n\r\n" + string.Join("\r\n", FirstLines(failLines, 8).ToArray());
-            a.ShowMsg(msg, failLines.Count > 0 ? "warn" : "info");
+                    a.ResetProgress();
+                    AppendLog(logLines);
+                    SetBusy(false);
+                    RebuildList();
+                    string msg = string.Format(a.T("drivers.exportDone"), okv, fl.Count, target);
+                    if (fl.Count > 0) msg += "\r\n\r\n" + string.Join("\r\n", FirstLines(fl, 8).ToArray());
+                    a.ShowMsg(msg, fl.Count > 0 ? "warn" : "info");
+                });
+            }, delegate(Exception ex)
+            {
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    SetBusy(false);
+                    a.LogStart("drivers export error: " + ex.Message);
+                    a.ShowMsg(ex.Message, "error");
+                });
+            });
         }
 
         private static string SubFolderName(DriverPackage p)
@@ -812,47 +865,73 @@ namespace CleanC
             string msg = string.Format(a.T("drivers.restoreConfirm"), dirs.Count) + "\r\n\r\n" + string.Join("\r\n", preview.ToArray()) + "\r\n\r\n" + a.T("drivers.restoreNote");
             if (!ConfirmDefaultNo(msg)) return;
 
+            string picked = dlg.SelectedPath ?? "";
+            string restoreFailedTxt = a.T("drivers.restoreFailed");
+            int total = dirs.Count;
             SetBusy(true);
             UpdateSummary();
-            List<string> failLines = new List<string>();
-            List<string> logLines = new List<string>();
-            List<string> okDirs = new List<string>();
-            logLines.Add("==== CleanC driver restore " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " <- " + dlg.SelectedPath + " ====");
-            int step = 0;
-            foreach (string d in dirs)
+            a.SetProgress(0, total);
+            UiAsync.Run(a.Form, delegate()
             {
-                step++;
-                a.SetProgress(step, dirs.Count);
-                a.SetStatus(string.Format(a.T("drivers.restoring"), step, dirs.Count) + "  " + Path.GetFileName(d));
-                Application.DoEvents();
-                string output;
-                if (DriverStore.AddPackage(d, out output))
+                List<string> failLines = new List<string>();
+                List<string> logLines = new List<string>();
+                List<string> okDirs = new List<string>();
+                logLines.Add("==== CleanC driver restore " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " <- " + picked + " ====");
+                int step = 0;
+                foreach (string d in dirs)
                 {
-                    okDirs.Add(d);
-                    logLines.Add("[" + Path.GetFileName(d) + "] restored");
+                    step++;
+                    int idx = step;
+                    string dn = Path.GetFileName(d);
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(string.Format(a.T("drivers.restoring"), idx, total) + "  " + dn);
+                    });
+                    string output;
+                    if (DriverStore.AddPackage(d, out output))
+                    {
+                        okDirs.Add(d);
+                        logLines.Add("[" + dn + "] restored");
+                    }
+                    else
+                    {
+                        string why = DriverStore.LastLine(output);
+                        failLines.Add(dn + " " + restoreFailedTxt + (why.Length > 0 ? ": " + why : ""));
+                        logLines.Add("[" + dn + "] FAILED: " + why);
+                    }
                 }
-                else
+                List<DriverPackage> after = null;
+                try { after = DriverStore.Enumerate(); } catch { after = null; }
+                int okN = okDirs.Count;
+                List<DriverPackage> afterList = after;
+                UiAsync.Post(a.Form, delegate()
                 {
-                    string why = DriverStore.LastLine(output);
-                    failLines.Add(Path.GetFileName(d) + " " + a.T("drivers.restoreFailed") + (why.Length > 0 ? ": " + why : ""));
-                    logLines.Add("[" + Path.GetFileName(d) + "] FAILED: " + why);
-                }
-            }
-            a.ResetProgress();
-            AppendLog(logLines);
-            try
+                    a.ResetProgress();
+                    AppendLog(logLines);
+                    if (afterList != null)
+                    {
+                        packages = afterList;
+                        loaded = true;
+                    }
+                    SetBusy(false);
+                    RebuildList();
+                    a.UpdateHeaderInfo();
+                    StringBuilder res = new StringBuilder();
+                    res.Append(string.Format(a.T("drivers.restoreDone"), okN, failLines.Count));
+                    if (failLines.Count > 0) res.Append("\r\n\r\n" + string.Join("\r\n", FirstLines(failLines, 8).ToArray()));
+                    a.ShowMsg(res.ToString(), failLines.Count > 0 ? "warn" : "info");
+                });
+            }, delegate(Exception ex)
             {
-                packages = DriverStore.Enumerate();
-                loaded = true;
-            }
-            catch { }
-            SetBusy(false);
-            RebuildList();
-            a.UpdateHeaderInfo();
-            StringBuilder res = new StringBuilder();
-            res.Append(string.Format(a.T("drivers.restoreDone"), okDirs.Count, failLines.Count));
-            if (failLines.Count > 0) res.Append("\r\n\r\n" + string.Join("\r\n", FirstLines(failLines, 8).ToArray()));
-            a.ShowMsg(res.ToString(), failLines.Count > 0 ? "warn" : "info");
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    SetBusy(false);
+                    a.LogStart("drivers restore error: " + ex.Message);
+                    a.ShowMsg(ex.Message, "error");
+                });
+            });
         }
 
         /// <summary>
@@ -899,26 +978,46 @@ namespace CleanC
             SetBusy(true);
             UpdateSummary();
             a.SetStatus(a.T("drivers.installing") + "  " + name);
-            Application.DoEvents();
-            string output;
-            bool ok = DriverStore.AddInf(inf, out output);
-            a.ResetProgress();
-            string why = DriverStore.LastLine(output);
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC driver install " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " <- " + inf + " ====");
-            logLines.Add(ok ? "[" + name + "] installed" : "[" + name + "] FAILED: " + why);
-            AppendLog(logLines);
-            try
+            UiAsync.Run(a.Form, delegate()
             {
-                packages = DriverStore.Enumerate();
-                loaded = true;
-            }
-            catch { }
-            SetBusy(false);
-            RebuildList();
-            a.UpdateHeaderInfo();
-            if (ok) a.ShowMsg(string.Format(a.T("drivers.installDone"), name, packages.Count), "info");
-            else a.ShowMsg(a.T("drivers.installFailed") + "\r\n\r\n" + name + (why.Length > 0 ? "\r\n" + why : ""), "warn");
+                string output;
+                bool ok;
+                try { ok = DriverStore.AddInf(inf, out output); }
+                catch (Exception ex) { ok = false; output = ex.Message; }
+                string why = DriverStore.LastLine(output);
+                List<DriverPackage> after = null;
+                try { after = DriverStore.Enumerate(); } catch { after = null; }
+                bool okv = ok;
+                string whyv = why;
+                List<DriverPackage> afterList = after;
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    List<string> logLines = new List<string>();
+                    logLines.Add("==== CleanC driver install " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " <- " + inf + " ====");
+                    logLines.Add(okv ? "[" + name + "] installed" : "[" + name + "] FAILED: " + whyv);
+                    AppendLog(logLines);
+                    if (afterList != null)
+                    {
+                        packages = afterList;
+                        loaded = true;
+                    }
+                    SetBusy(false);
+                    RebuildList();
+                    a.UpdateHeaderInfo();
+                    if (okv) a.ShowMsg(string.Format(a.T("drivers.installDone"), name, packages.Count), "info");
+                    else a.ShowMsg(a.T("drivers.installFailed") + "\r\n\r\n" + name + (whyv.Length > 0 ? "\r\n" + whyv : ""), "warn");
+                });
+            }, delegate(Exception ex)
+            {
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    SetBusy(false);
+                    a.LogStart("drivers install error: " + ex.Message);
+                    a.ShowMsg(ex.Message, "error");
+                });
+            });
         }
 
         // ---------------------------------------------------------------- delete
@@ -973,89 +1072,126 @@ namespace CleanC
             }
             if (!ConfirmDefaultNo(sb.ToString())) return;
 
+            int total = sel.Count;
+            string backupFailedTxt = a.T("drivers.backupFailed");
+            string deleteFailedTxt = a.T("drivers.deleteFailed");
             SetBusy(true);
             UpdateSummary();
-            List<DriverPackage> tried = new List<DriverPackage>();
-            List<string> failLines = new List<string>();
-            Dictionary<string, string> lastOut = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC driver delete " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
-            string rpErr = "";
-            if (restorePoint)
+            a.SetProgress(0, total);
+            UiAsync.Run(a.Form, delegate()
             {
-                a.SetStatus(a.T("drivers.restorePointCreating"));
-                Application.DoEvents();
-                string rpOut;
-                if (DriverStore.CreateRestorePoint("CleanC: before deleting " + sel.Count + " driver package(s)", out rpOut))
+                List<DriverPackage> tried = new List<DriverPackage>();
+                List<string> failLines = new List<string>();
+                Dictionary<string, string> lastOut = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                List<string> logLines = new List<string>();
+                logLines.Add("==== CleanC driver delete " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+                string rpErr = "";
+                if (restorePoint)
                 {
-                    logLines.Add("[restore point] created");
-                }
-                else
-                {
-                    rpErr = DriverStore.LastLine(rpOut);
-                    if (rpErr.Length == 0) rpErr = "unknown error";
-                    logLines.Add("[restore point] FAILED: " + rpErr);
-                }
-            }
-            int step = 0;
-            foreach (DriverPackage p in sel)
-            {
-                step++;
-                a.SetProgress(step, sel.Count);
-                a.SetStatus(string.Format(a.T("drivers.deleting"), step, sel.Count) + "  " + p.PublishedName);
-                Application.DoEvents();
-                string output = "";
-                if (backup)
-                {
-                    string bdir = Path.Combine(backupRoot, SubFolderName(p));
-                    if (!DriverStore.ExportPackage(p.PublishedName, bdir, out output))
+                    UiAsync.Post(a.Form, delegate() { a.SetStatus(a.T("drivers.restorePointCreating")); });
+                    string rpOut;
+                    bool rpOk;
+                    try { rpOk = DriverStore.CreateRestorePoint("CleanC: before deleting " + total + " driver package(s)", out rpOut); }
+                    catch (Exception ex) { rpOk = false; rpOut = ex.Message; }
+                    if (rpOk)
                     {
-                        string why = DriverStore.LastLine(output);
-                        failLines.Add(p.PublishedName + " " + a.T("drivers.backupFailed") + ": " + why);
-                        logLines.Add("[" + p.PublishedName + "] backup FAILED, not deleted: " + why);
-                        continue;
+                        logLines.Add("[restore point] created");
+                    }
+                    else
+                    {
+                        rpErr = DriverStore.LastLine(rpOut);
+                        if (rpErr.Length == 0) rpErr = "unknown error";
+                        logLines.Add("[restore point] FAILED: " + rpErr);
                     }
                 }
-                tried.Add(p);
-                bool delOk = DriverStore.DeletePackage(p.PublishedName, force, out output);
-                lastOut[p.PublishedName] = DriverStore.LastLine(output);
-                if (!delOk) logLines.Add("[" + p.PublishedName + "] pnputil reported failure: " + lastOut[p.PublishedName]);
-            }
-            // verify against a fresh enumeration (a package is gone only when pnputil no longer lists it)
-            List<DriverPackage> after = DriverStore.Enumerate();
-            HashSet<string> remain = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (DriverPackage p in after) remain.Add(p.PublishedName);
-            int ok = 0;
-            double freedMB = 0;
-            foreach (DriverPackage p in tried)
+                int step = 0;
+                foreach (DriverPackage p in sel)
+                {
+                    step++;
+                    int idx = step;
+                    DriverPackage cur = p;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(string.Format(a.T("drivers.deleting"), idx, total) + "  " + cur.PublishedName);
+                    });
+                    string output = "";
+                    if (backup)
+                    {
+                        string bdir = Path.Combine(backupRoot, SubFolderName(p));
+                        if (!DriverStore.ExportPackage(p.PublishedName, bdir, out output))
+                        {
+                            string why = DriverStore.LastLine(output);
+                            failLines.Add(p.PublishedName + " " + backupFailedTxt + ": " + why);
+                            logLines.Add("[" + p.PublishedName + "] backup FAILED, not deleted: " + why);
+                            continue;
+                        }
+                    }
+                    tried.Add(p);
+                    bool delOk = DriverStore.DeletePackage(p.PublishedName, force, out output);
+                    lastOut[p.PublishedName] = DriverStore.LastLine(output);
+                    if (!delOk) logLines.Add("[" + p.PublishedName + "] pnputil reported failure: " + lastOut[p.PublishedName]);
+                }
+                // verify against a fresh enumeration (a package is gone only when pnputil no longer lists it)
+                List<DriverPackage> after = new List<DriverPackage>();
+                string enumErr = "";
+                try { after = DriverStore.Enumerate(); } catch (Exception ex) { enumErr = ex.Message; }
+                HashSet<string> remain = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (DriverPackage p in after) remain.Add(p.PublishedName);
+                int okN = 0;
+                double freedMB = 0;
+                foreach (DriverPackage p in tried)
+                {
+                    if (remain.Contains(p.PublishedName))
+                    {
+                        string why;
+                        if (!lastOut.TryGetValue(p.PublishedName, out why)) why = "";
+                        failLines.Add(p.PublishedName + " " + deleteFailedTxt + (why.Length > 0 ? ": " + why : ""));
+                        logLines.Add("[" + p.PublishedName + "] still present after delete");
+                    }
+                    else
+                    {
+                        okN++;
+                        freedMB += p.SizeBytes / 1048576.0;
+                        logLines.Add("[" + p.PublishedName + "] deleted (" + p.OriginalName + ", " + App.FormatSize(p.SizeBytes / 1048576.0) + (p.InUse ? " in-use" : "") + ")");
+                    }
+                }
+                int okv = okN;
+                double freedv = freedMB;
+                string rpErrV = rpErr;
+                string enumErrV = enumErr;
+                List<DriverPackage> afterList = after;
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    AppendLog(logLines);
+                    if (enumErrV.Length == 0)
+                    {
+                        packages = afterList;
+                        loaded = true;
+                    }
+                    else a.LogStart("drivers enum error: " + enumErrV);
+                    checkedMap.Clear();
+                    SetBusy(false);
+                    RebuildList();
+                    a.UpdateHeaderInfo();
+                    StringBuilder res = new StringBuilder();
+                    res.Append(string.Format(a.T("drivers.deleteDone"), okv, failLines.Count, App.FormatSize(freedv)));
+                    if (backup && okv > 0) res.Append("\r\n" + string.Format(a.T("drivers.backupDir"), backupRoot));
+                    if (restorePoint && rpErrV.Length > 0) res.Append("\r\n" + string.Format(a.T("drivers.restorePointFailed"), rpErrV));
+                    if (failLines.Count > 0) res.Append("\r\n\r\n" + string.Join("\r\n", FirstLines(failLines, 8).ToArray()));
+                    a.ShowMsg(res.ToString(), failLines.Count > 0 ? "warn" : "info");
+                });
+            }, delegate(Exception ex)
             {
-                if (remain.Contains(p.PublishedName))
+                UiAsync.Post(a.Form, delegate()
                 {
-                    string why;
-                    if (!lastOut.TryGetValue(p.PublishedName, out why)) why = "";
-                    failLines.Add(p.PublishedName + " " + a.T("drivers.deleteFailed") + (why.Length > 0 ? ": " + why : ""));
-                    logLines.Add("[" + p.PublishedName + "] still present after delete");
-                }
-                else
-                {
-                    ok++;
-                    freedMB += p.SizeBytes / 1048576.0;
-                    logLines.Add("[" + p.PublishedName + "] deleted (" + p.OriginalName + ", " + App.FormatSize(p.SizeBytes / 1048576.0) + (p.InUse ? " in-use" : "") + ")");
-                }
-            }
-            AppendLog(logLines);
-            packages = after;
-            loaded = true;
-            checkedMap.Clear();
-            SetBusy(false);
-            RebuildList();
-            a.UpdateHeaderInfo();
-            StringBuilder res = new StringBuilder();
-            res.Append(string.Format(a.T("drivers.deleteDone"), ok, failLines.Count, App.FormatSize(freedMB)));
-            if (backup && ok > 0) res.Append("\r\n" + string.Format(a.T("drivers.backupDir"), backupRoot));
-            if (restorePoint && rpErr.Length > 0) res.Append("\r\n" + string.Format(a.T("drivers.restorePointFailed"), rpErr));
-            if (failLines.Count > 0) res.Append("\r\n\r\n" + string.Join("\r\n", FirstLines(failLines, 8).ToArray()));
-            a.ShowMsg(res.ToString(), failLines.Count > 0 ? "warn" : "info");
+                    a.ResetProgress();
+                    SetBusy(false);
+                    a.LogStart("drivers delete error: " + ex.Message);
+                    a.ShowMsg(ex.Message, "error");
+                });
+            });
         }
 
         private static List<string> FirstLines(List<string> lines, int max)

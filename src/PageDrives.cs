@@ -36,6 +36,7 @@ namespace CleanC
         private Dictionary<string, bool> driveKnown = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private bool driveScanned = false;
         private bool driveRendering = false;
+        private bool driveBusy = false;
         private List<string> driveFolders = new List<string>();
 
         private ComboBox cmbDrive = null;
@@ -246,6 +247,7 @@ namespace CleanC
 
         private void OpenDriveSelection(int index)
         {
+            if (driveBusy) return;
             if (index < 0 || index >= drives.Count) return;
             DriveEntry d = drives[index];
             driveCurrent = d.Drive ?? "";
@@ -336,83 +338,143 @@ namespace CleanC
             OpenDriveSelection(0);
         }
 
+        private void UpdateDriveBusy()
+        {
+            bool busy = driveBusy;
+            if (btnTplClean != null) btnTplClean.Enabled = !busy;
+            if (cmbDrive != null) cmbDrive.Enabled = !busy;
+            if (tplList != null) tplList.Enabled = !busy;
+            if (foldList != null) foldList.Enabled = !busy;
+        }
+
         private void StartDriveScan()
         {
+            if (driveBusy) return;
             if (string.IsNullOrEmpty(driveCurrent)) return;
             List<Rule> rules = new List<Rule>();
             foreach (Rule r in driveRules)
             {
                 if (r.Enabled) rules.Add(r);
             }
-            int total = rules.Count + driveFolders.Count;
-            if (total == 0) return;
-            int i = 0;
-            a.SetStatus(a.T("status.scanning"));
-            foreach (Rule r in rules)
-            {
-                i++;
-                a.SetProgress(i, total);
-                a.SetStatus(a.T("status.scanningRule") + " " + i + "/" + total + "  " + (r.Desc ?? ""));
-                Application.DoEvents();
-                string id = r.Id ?? "";
-                try
-                {
-                    MeasureResult m = Engine.MeasureRule(r);
-                    driveSizes[id] = m.MB;
-                    driveKnown[id] = m.Known;
-                }
-                catch
-                {
-                    driveSizes[id] = 0.0;
-                    driveKnown[id] = false;
-                }
-            }
-            // update template rows in place
-            foreach (ListViewItem row in tplList.Items)
-            {
-                RuleRow tag = row.Tag as RuleRow;
-                if (tag == null) continue;
-                Rule r = tag.Item;
-                string id = r.Id ?? "";
-                bool known;
-                if (driveKnown.TryGetValue(id, out known) && known)
-                {
-                    double sz;
-                    if (!driveSizes.TryGetValue(id, out sz)) sz = 0.0;
-                    row.SubItems[2].Text = App.FormatSize(sz);
-                }
-                else if (driveScanned)
-                {
-                    row.SubItems[2].Text = "-";
-                }
-            }
-            // measure top-level folders
+            List<ListViewItem> folderRows = new List<ListViewItem>();
+            List<string> folderPaths = new List<string>();
             foreach (ListViewItem row in foldList.Items)
             {
-                i++;
-                a.SetProgress(i, total);
-                a.SetStatus(a.T("status.scanningRule") + " " + i + "/" + total + "  " + row.Text);
-                Application.DoEvents();
-                try
-                {
-                    FolderRow tag = row.Tag as FolderRow;
-                    string path = tag != null ? tag.Path : "";
-                    double b = Engine.GetBytes(path);
-                    if (b >= 0) row.SubItems[1].Text = App.FormatSize(b / 1048576.0);
-                }
-                catch { }
+                FolderRow tag = row.Tag as FolderRow;
+                if (tag == null) continue;
+                folderRows.Add(row);
+                folderPaths.Add(tag.Path ?? "");
             }
-            driveScanned = true;
-            a.ResetProgress();
-            UpdateTplTotals();
-            Application.DoEvents();
+            int total = rules.Count + folderRows.Count;
+            if (total == 0) return;
+            driveBusy = true;
+            UpdateDriveBusy();
+            a.SetStatus(a.T("status.scanning"));
+            a.SetProgress(0, total);
+            UiAsync.Run(a.Form, delegate()
+            {
+                int i = 0;
+                foreach (Rule r in rules)
+                {
+                    i++;
+                    int idx = i;
+                    Rule cur = r;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.scanningRule") + " " + idx + "/" + total + "  " + (cur.Desc ?? ""));
+                    });
+                    string id = cur.Id ?? "";
+                    double mb = 0.0;
+                    bool known = false;
+                    try
+                    {
+                        MeasureResult m = Engine.MeasureRule(cur);
+                        mb = m.MB;
+                        known = m.Known;
+                    }
+                    catch { mb = 0.0; known = false; }
+                    double mbv = mb;
+                    bool kn = known;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        driveSizes[id] = mbv;
+                        driveKnown[id] = kn;
+                    });
+                }
+                // update template rows in place
+                UiAsync.Post(a.Form, delegate()
+                {
+                    foreach (ListViewItem row in tplList.Items)
+                    {
+                        RuleRow tag = row.Tag as RuleRow;
+                        if (tag == null) continue;
+                        Rule r = tag.Item;
+                        string id = r.Id ?? "";
+                        bool known;
+                        if (driveKnown.TryGetValue(id, out known) && known)
+                        {
+                            double sz;
+                            if (!driveSizes.TryGetValue(id, out sz)) sz = 0.0;
+                            row.SubItems[2].Text = App.FormatSize(sz);
+                        }
+                        else if (driveScanned)
+                        {
+                            row.SubItems[2].Text = "-";
+                        }
+                    }
+                });
+                // measure top-level folders
+                for (int j = 0; j < folderRows.Count; j++)
+                {
+                    i++;
+                    int idx = i;
+                    ListViewItem row = folderRows[j];
+                    string path = folderPaths[j];
+                    string nm = LeafName(path);
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.scanningRule") + " " + idx + "/" + total + "  " + nm);
+                    });
+                    double b = -1;
+                    try { b = Engine.GetBytes(path); }
+                    catch { b = -1; }
+                    double bv = b;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        try
+                        {
+                            if (bv >= 0) row.SubItems[1].Text = App.FormatSize(bv / 1048576.0);
+                        }
+                        catch { }
+                    });
+                }
+                UiAsync.Post(a.Form, delegate()
+                {
+                    driveScanned = true;
+                    driveBusy = false;
+                    UpdateDriveBusy();
+                    a.ResetProgress();
+                    UpdateTplTotals();
+                });
+            }, delegate(Exception ex)
+            {
+                UiAsync.Post(a.Form, delegate()
+                {
+                    driveBusy = false;
+                    UpdateDriveBusy();
+                    a.ResetProgress();
+                    a.LogStart("drives scan error: " + ex.Message);
+                });
+            });
         }
 
         // ---------------------------------------------------------------- handlers
 
         private void OnTplItemCheck(object sender, ItemCheckEventArgs e)
         {
-            if (driveRendering) return;
+            if (driveRendering || driveBusy) return;
             try
             {
                 // ItemCheckEventArgs has no Item property: resolve the row by index.
@@ -443,6 +505,7 @@ namespace CleanC
 
         private void OnTplCleanClick(object sender, EventArgs e)
         {
+            if (driveBusy) return;
             try
             {
                 List<Rule> sel = new List<Rule>();
@@ -474,39 +537,70 @@ namespace CleanC
                 if (caution > 0) msg = msg + "\r\n\r\n" + string.Format(a.T("clean.confirmCaution"), caution);
                 if (!a.ShowAsk(msg, "warn")) return;
 
-                int i = 0;
-                double freed = 0.0;
-                int locked = 0;
-                int errors = 0;
-                List<string> logLines = new List<string>();
-                logLines.Add("==== CleanC drive clean " + driveCurrent + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
-                foreach (Rule r in sel)
+                int total = sel.Count;
+                string drv = driveCurrent;
+                driveBusy = true;
+                UpdateDriveBusy();
+                a.SetProgress(0, total);
+                a.SetStatus(a.T("status.cleaningRule") + " 0/" + total);
+                UiAsync.Run(a.Form, delegate()
                 {
-                    i++;
-                    a.SetProgress(i, sel.Count);
-                    a.SetStatus(a.T("status.cleaningRule") + " " + i + "/" + sel.Count + "  " + (r.Desc ?? ""));
-                    Application.DoEvents();
-                    try
+                    int i = 0;
+                    double freed = 0.0;
+                    int locked = 0;
+                    int errors = 0;
+                    List<string> logLines = new List<string>();
+                    logLines.Add("==== CleanC drive clean " + drv + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+                    foreach (Rule r in sel)
                     {
-                        RuleResult res = Engine.InvokeCleanRule(r, true, null);
-                        freed += res.FreedMB;
-                        locked += res.Locked;
-                        logLines.Add(string.Format("[{0}] {1}  freed={2} MB  locked={3}  note={4}",
-                            r.Id ?? "", r.Desc ?? "", res.FreedMB, res.Locked, res.Note ?? ""));
+                        i++;
+                        int idx = i;
+                        Rule cur = r;
+                        UiAsync.Post(a.Form, delegate()
+                        {
+                            a.SetProgress(idx, total);
+                            a.SetStatus(a.T("status.cleaningRule") + " " + idx + "/" + total + "  " + (cur.Desc ?? ""));
+                        });
+                        try
+                        {
+                            RuleResult res = Engine.InvokeCleanRule(cur, true, null);
+                            freed += res.FreedMB;
+                            locked += res.Locked;
+                            logLines.Add(string.Format("[{0}] {1}  freed={2} MB  locked={3}  note={4}",
+                                cur.Id ?? "", cur.Desc ?? "", res.FreedMB, res.Locked, res.Note ?? ""));
+                        }
+                        catch (Exception ex)
+                        {
+                            errors++;
+                            logLines.Add(string.Format("[{0}] ERROR {1}", cur.Id ?? "", ex.Message));
+                        }
                     }
-                    catch (Exception ex)
+                    double f = freed;
+                    int l = locked;
+                    int errs = errors;
+                    UiAsync.Post(a.Form, delegate()
                     {
-                        errors++;
-                        logLines.Add(string.Format("[{0}] ERROR {1}", r.Id ?? "", ex.Message));
-                    }
-                }
-                a.ResetProgress();
-                try { File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true)); } catch { }
-                a.UpdateHeaderInfo();
-                StartDriveScan();
-                string done = string.Format(a.T("drives.cleanDone"), App.FormatSize(freed), locked);
-                if (errors > 0) done += "  " + string.Format(a.T("clean.doneErrors"), errors);
-                a.ShowMsg(done, "info");
+                        driveBusy = false;
+                        UpdateDriveBusy();
+                        a.ResetProgress();
+                        try { File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true)); } catch { }
+                        a.UpdateHeaderInfo();
+                        StartDriveScan();
+                        string done = string.Format(a.T("drives.cleanDone"), App.FormatSize(f), l);
+                        if (errs > 0) done += "  " + string.Format(a.T("clean.doneErrors"), errs);
+                        a.ShowMsg(done, "info");
+                    });
+                }, delegate(Exception ex)
+                {
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        driveBusy = false;
+                        UpdateDriveBusy();
+                        a.ResetProgress();
+                        a.LogStart("drives clean error: " + ex.Message);
+                        a.ShowMsg(ex.Message, "error");
+                    });
+                });
             }
             catch (Exception ex)
             {

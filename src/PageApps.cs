@@ -66,6 +66,11 @@ namespace CleanC
         private Dictionary<string, double> appRuleSizes = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, bool> appRuleKnown = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private bool appRuleScanned = false;
+        private bool appBusy = false;
+        private bool appsLoading = false;
+        private bool appCanMigrate = false;
+        private bool appAnyMigLink = false;
+        private int appsLoadGen = 0;
 
         public AppsPage(App a)
         {
@@ -520,13 +525,49 @@ namespace CleanC
         public void OnShow()
         {
             chkAppStore.Checked = a.SettingBool("includeStore");
-            if (appsList.Count == 0) LoadAppsList();
+            if (appsList.Count == 0 && !appsLoading) LoadAppsList();
             a.UpdateHeaderInfo();
         }
 
         public void ReloadList()
         {
+            if (appBusy || appsLoading) return;
             LoadAppsList();
+        }
+
+        // ---------------------------------------------------------------- busy state
+
+        private void SetAppBusy(bool busy)
+        {
+            appBusy = busy;
+            RefreshAppButtons();
+        }
+
+        private void RefreshAppButtons()
+        {
+            bool busy = appBusy || appsLoading;
+            SoftwareApp app = appCurrent;
+            bool hasApp = app != null;
+            btnAppUninstall.Enabled = !busy && hasApp && AppHasUninstaller(app);
+            btnAppForceClean.Enabled = !busy && hasApp && IsForceCleanAvailable(app);
+            bool hasRules = false;
+            if (hasApp)
+            {
+                AppState st = GetAppRulesFor(app);
+                hasRules = st != null && st.Rules != null && st.Rules.Count > 0;
+            }
+            btnAppScan.Enabled = !busy && hasApp && hasRules;
+            btnAppClean.Enabled = !busy && hasApp && hasRules;
+            btnAppMigrate.Enabled = !busy && hasApp && appCanMigrate;
+            btnAppMigrateUndo.Enabled = !busy && hasApp && appAnyMigLink;
+            btnAppBatchUninstall.Enabled = !busy;
+            btnAppReload.Enabled = !busy;
+            chkAppStore.Enabled = !busy;
+            chkAppMigOnly.Enabled = !busy;
+            appsView.Enabled = !busy;
+            txtAppSearch.Enabled = !busy;
+            appCleanList.Enabled = !busy;
+            appMigList.Enabled = !busy;
         }
 
         // ---------------------------------------------------------------- app list
@@ -734,40 +775,66 @@ namespace CleanC
 
         private void LoadAppsList()
         {
+            int gen = ++appsLoadGen;
+            appsLoading = true;
+            RefreshAppButtons();
+            bool includeStore = a.SettingBool("includeStore");
+            List<Profile> profiles = a.Profiles;
             a.SetStatus(a.T("apps.loading"));
-            Application.DoEvents();
-            List<SoftwareApp> apps = new List<SoftwareApp>();
-            try
+            UiAsync.Run(a.Form, delegate()
             {
-                apps = Engine.GetSoftwareList(a.Profiles, a.SettingBool("includeStore"));
-                if (apps == null) apps = new List<SoftwareApp>();
-            }
-            catch (Exception ex)
-            {
-                a.LogStart("software list error: " + ex.Message);
-            }
-            List<SoftwareApp> outList = new List<SoftwareApp>();
-            foreach (SoftwareApp app in apps)
-            {
-                if (app == null) continue;
-                if (Engine.IsSteamGameApp(app)) continue;
-                outList.Add(app);
-            }
-            appsList = outList.OrderBy(x => (x.Name ?? "").ToLowerInvariant()).ToList();
-            appState = new Dictionary<string, AppState>(StringComparer.OrdinalIgnoreCase);
-            appMigratedCache.Clear();
-            ResetAppIcons();
-            RebuildAppsList();
-            SoftwareApp still = null;
-            if (appCurrent != null)
-            {
-                string curKey = appCurrent.Id ?? "";
-                foreach (SoftwareApp cand in appsList)
+                List<SoftwareApp> raw = new List<SoftwareApp>();
+                string loadErr = "";
+                try
                 {
-                    if (string.Equals(cand.Id ?? "", curKey, StringComparison.OrdinalIgnoreCase)) { still = cand; break; }
+                    raw = Engine.GetSoftwareList(profiles, includeStore);
+                    if (raw == null) raw = new List<SoftwareApp>();
                 }
-            }
-            UpdateAppDetail(still);
+                catch (Exception ex)
+                {
+                    loadErr = ex.Message;
+                    raw = new List<SoftwareApp>();
+                }
+                List<SoftwareApp> outList = new List<SoftwareApp>();
+                foreach (SoftwareApp app in raw)
+                {
+                    if (app == null) continue;
+                    if (Engine.IsSteamGameApp(app)) continue;
+                    outList.Add(app);
+                }
+                List<SoftwareApp> sorted = outList.OrderBy(x => (x.Name ?? "").ToLowerInvariant()).ToList();
+                string errText = loadErr;
+                UiAsync.Post(a.Form, delegate()
+                {
+                    if (gen != appsLoadGen) return;
+                    appsLoading = false;
+                    if (errText.Length > 0) a.LogStart("software list error: " + errText);
+                    appsList = sorted;
+                    appState = new Dictionary<string, AppState>(StringComparer.OrdinalIgnoreCase);
+                    appMigratedCache.Clear();
+                    ResetAppIcons();
+                    RebuildAppsList();
+                    SoftwareApp still = null;
+                    if (appCurrent != null)
+                    {
+                        string curKey = appCurrent.Id ?? "";
+                        foreach (SoftwareApp cand in appsList)
+                        {
+                            if (string.Equals(cand.Id ?? "", curKey, StringComparison.OrdinalIgnoreCase)) { still = cand; break; }
+                        }
+                    }
+                    UpdateAppDetail(still);
+                });
+            }, delegate(Exception ex)
+            {
+                UiAsync.Post(a.Form, delegate()
+                {
+                    if (gen != appsLoadGen) return;
+                    appsLoading = false;
+                    RefreshAppButtons();
+                    a.LogStart("software list error: " + ex.Message);
+                });
+            });
         }
 
         // ---------------------------------------------------------------- detail
@@ -818,14 +885,11 @@ namespace CleanC
                 lblAppPath.Text = "";
                 txtAppNote.Text = "";
                 picAppIcon.Image = null;
-                btnAppUninstall.Enabled = false;
-                btnAppForceClean.Enabled = false;
-                btnAppScan.Enabled = false;
-                btnAppClean.Enabled = false;
-                btnAppMigrate.Enabled = false;
-                btnAppMigrateUndo.Enabled = false;
+                appCanMigrate = false;
+                appAnyMigLink = false;
                 btnTabClean.Text = string.Format(a.T("apps.tabClean"), 0);
                 btnTabMigrate.Text = string.Format(a.T("apps.tabMigrate"), 0);
+                RefreshAppButtons();
                 return;
             }
             lblAppName.Text = app.Name ?? "";
@@ -842,9 +906,6 @@ namespace CleanC
             Bitmap curIcon;
             if (appIconBitmaps.TryGetValue(AppIconKey(app), out curIcon)) picAppIcon.Image = curIcon;
             else picAppIcon.Image = appFallbackBitmap;
-            btnAppUninstall.Enabled = string.Equals(app.Source, "store", StringComparison.OrdinalIgnoreCase)
-                || !string.IsNullOrEmpty(app.UninstallString) || !string.IsNullOrEmpty(app.QuietUninstallString);
-            btnAppForceClean.Enabled = IsForceCleanAvailable(app);
             AppState st = GetAppRulesFor(app);
             InstallMigrationInfo insMig = new InstallMigrationInfo();
             try { insMig = Engine.GetInstallMigrationInfo(app); } catch { }
@@ -963,17 +1024,17 @@ namespace CleanC
                 appMigChecked[m.Path ?? ""] = false;
             }
             if (anyMigLink) notes.Add(a.T("apps.noteUndo"));
-            btnAppScan.Enabled = st.Rules.Count > 0;
-            btnAppClean.Enabled = st.Rules.Count > 0;
-            btnAppMigrate.Enabled = st.Migrate.Count > 0 || (insMig.CanMigrate && !string.IsNullOrEmpty(insMig.Source));
-            btnAppMigrateUndo.Enabled = anyMigLink;
+            appCanMigrate = st.Migrate.Count > 0 || (insMig.CanMigrate && !string.IsNullOrEmpty(insMig.Source));
+            appAnyMigLink = anyMigLink;
             txtAppNote.Text = string.Join("\r\n", notes.ToArray());
+            RefreshAppButtons();
         }
 
         // ---------------------------------------------------------------- scan / clean / migrate
 
         private void StartAppScan()
         {
+            if (appBusy) return;
             SoftwareApp app = appCurrent;
             if (app == null) return;
             AppState st = GetAppRulesFor(app);
@@ -981,25 +1042,57 @@ namespace CleanC
             if (rules == null) rules = new List<Rule>();
             if (rules.Count == 0) return;
             appRuleScanned = true;
-            int i = 0;
-            foreach (Rule r in rules)
+            int total = rules.Count;
+            SetAppBusy(true);
+            a.SetProgress(0, total);
+            UiAsync.Run(a.Form, delegate()
             {
-                i++;
-                a.SetProgress(i, rules.Count);
-                a.SetStatus(a.T("status.scanningRule") + " " + i + "/" + rules.Count + "  " + (r.Desc ?? ""));
-                Application.DoEvents();
-                try
+                int i = 0;
+                foreach (Rule r in rules)
                 {
-                    MeasureResult m = Engine.MeasureRule(r);
-                    appRuleSizes[r.Id ?? ""] = m.MB;
-                    appRuleKnown[r.Id ?? ""] = m.Known;
+                    i++;
+                    int idx = i;
+                    Rule cur = r;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.scanningRule") + " " + idx + "/" + total + "  " + (cur.Desc ?? ""));
+                    });
+                    string id = r.Id ?? "";
+                    double mb = 0.0;
+                    bool known = false;
+                    try
+                    {
+                        MeasureResult m = Engine.MeasureRule(cur);
+                        mb = m.MB;
+                        known = m.Known;
+                    }
+                    catch { mb = 0.0; known = false; }
+                    double mbv = mb;
+                    bool kn = known;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        appRuleSizes[id] = mbv;
+                        appRuleKnown[id] = kn;
+                    });
                 }
-                catch
+                UiAsync.Post(a.Form, delegate()
                 {
-                    appRuleSizes[r.Id ?? ""] = 0.0;
-                    appRuleKnown[r.Id ?? ""] = false;
-                }
-            }
+                    FinishAppScan(app);
+                });
+            }, delegate(Exception ex)
+            {
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    SetAppBusy(false);
+                    a.LogStart("app scan error: " + ex.Message);
+                });
+            });
+        }
+
+        private void FinishAppScan(SoftwareApp app)
+        {
             a.ResetProgress();
             for (int ri = 0; ri < appCleanList.Items.Count; ri++)
             {
@@ -1029,11 +1122,13 @@ namespace CleanC
                     row.SubItems[2].Text = a.T("apps.stEmpty");
                 }
             }
+            SetAppBusy(false);
             a.SetStatus(string.Format(a.T("apps.scanDone"), app.Name ?? ""));
         }
 
         private void StartAppClean()
         {
+            if (appBusy) return;
             SoftwareApp app = appCurrent;
             if (app == null) return;
             AppState st = GetAppRulesFor(app);
@@ -1054,42 +1149,69 @@ namespace CleanC
             }
             string msg = string.Format(a.T("apps.confirmClean"), app.Name ?? "", sel.Count);
             if (!a.ShowAsk(msg, "warn")) return;
-            int i = 0;
-            double freed = 0.0;
-            int locked = 0;
-            int errors = 0;
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC app clean " + (app.Name ?? "") + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
-            foreach (Rule r in sel)
+            int total = sel.Count;
+            SetAppBusy(true);
+            a.SetProgress(0, total);
+            a.SetStatus(a.T("status.cleaningRule") + " 0/" + total);
+            UiAsync.Run(a.Form, delegate()
             {
-                i++;
-                a.SetProgress(i, sel.Count);
-                a.SetStatus(a.T("status.cleaningRule") + " " + i + "/" + sel.Count + "  " + (r.Desc ?? ""));
-                Application.DoEvents();
+                int i = 0;
+                double freed = 0.0;
+                int locked = 0;
+                int errors = 0;
+                List<string> logLines = new List<string>();
+                logLines.Add("==== CleanC app clean " + (app.Name ?? "") + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+                foreach (Rule r in sel)
+                {
+                    i++;
+                    int idx = i;
+                    Rule cur = r;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.cleaningRule") + " " + idx + "/" + total + "  " + (cur.Desc ?? ""));
+                    });
+                    try
+                    {
+                        RuleResult res = Engine.InvokeCleanRule(cur, true, null);
+                        freed += res.FreedMB;
+                        locked += res.Locked;
+                        logLines.Add(string.Format("[{0}] {1}  freed={2} MB  locked={3}", cur.Id ?? "", cur.Desc ?? "", res.FreedMB, res.Locked));
+                    }
+                    catch (Exception ex)
+                    {
+                        errors++;
+                        logLines.Add(string.Format("[{0}] ERROR {1}", cur.Id ?? "", ex.Message));
+                    }
+                }
                 try
                 {
-                    RuleResult res = Engine.InvokeCleanRule(r, true, null);
-                    freed += res.FreedMB;
-                    locked += res.Locked;
-                    logLines.Add(string.Format("[{0}] {1}  freed={2} MB  locked={3}", r.Id ?? "", r.Desc ?? "", res.FreedMB, res.Locked));
+                    File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true));
                 }
-                catch (Exception ex)
+                catch { }
+                double f = freed;
+                int l = locked;
+                int errs = errors;
+                UiAsync.Post(a.Form, delegate()
                 {
-                    errors++;
-                    logLines.Add(string.Format("[{0}] ERROR {1}", r.Id ?? "", ex.Message));
-                }
-            }
-            a.ResetProgress();
-            try
+                    a.ResetProgress();
+                    SetAppBusy(false);
+                    StartAppScan();
+                    a.UpdateHeaderInfo();
+                    string done = string.Format(a.T("apps.cleanDone"), app.Name ?? "", App.FormatSize(f), l);
+                    if (errs > 0) done += "  " + string.Format(a.T("clean.doneErrors"), errs);
+                    a.ShowMsg(done, "info");
+                });
+            }, delegate(Exception ex)
             {
-                File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true));
-            }
-            catch { }
-            StartAppScan();
-            a.UpdateHeaderInfo();
-            string done = string.Format(a.T("apps.cleanDone"), app.Name ?? "", App.FormatSize(freed), locked);
-            if (errors > 0) done += "  " + string.Format(a.T("clean.doneErrors"), errors);
-            a.ShowMsg(done, "info");
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    SetAppBusy(false);
+                    a.LogStart("app clean error: " + ex.Message);
+                    a.ShowMsg(ex.Message, "error");
+                });
+            });
         }
 
         private string SelectAppMigrateRoot(string startAt)
@@ -1152,59 +1274,87 @@ namespace CleanC
             if (string.IsNullOrEmpty(root)) return;
             string msg = string.Format(a.T("apps.confirmMigrate"), app.Name ?? "", sel.Count, root);
             if (!a.ShowAsk(msg, "warn")) return;
-            int i = 0;
-            int moved = 0;
-            int failed = 0;
-            List<string> details = new List<string>();
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC app migrate " + (app.Name ?? "") + " -> " + root + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
-            foreach (MigrateItem m in sel)
+            int total = sel.Count;
+            string alreadyTxt = a.T("shader.rAlready");
+            SetAppBusy(true);
+            a.SetProgress(0, total);
+            a.SetStatus(a.T("status.migratingRule") + " 0/" + total);
+            UiAsync.Run(a.Form, delegate()
             {
-                i++;
-                a.SetProgress(i, sel.Count);
-                a.SetStatus(a.T("status.migratingRule") + " " + i + "/" + sel.Count + "  " + (m.Desc ?? ""));
-                Application.DoEvents();
-                string target = Path.Combine(root.TrimEnd('\\'), m.Name ?? "");
-                MoveResult r = Engine.MoveDirectory(m.Path ?? "", target, true, false, m.Desc ?? "");
-                if (string.Equals(r.Status, "moved", StringComparison.OrdinalIgnoreCase))
+                int i = 0;
+                int moved = 0;
+                int failed = 0;
+                List<string> details = new List<string>();
+                List<string> logLines = new List<string>();
+                logLines.Add("==== CleanC app migrate " + (app.Name ?? "") + " -> " + root + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+                foreach (MigrateItem m in sel)
                 {
-                    moved++;
-                    logLines.Add(string.Format("[{0}] moved {1} -> {2}", m.Name ?? "", m.Path ?? "", r.Message ?? ""));
-                    details.Add("[OK] " + (m.Desc ?? "") + " -> " + (r.Target ?? ""));
+                    i++;
+                    int idx = i;
+                    MigrateItem cur = m;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.migratingRule") + " " + idx + "/" + total + "  " + (cur.Desc ?? ""));
+                    });
+                    string target = Path.Combine(root.TrimEnd('\\'), m.Name ?? "");
+                    MoveResult r = Engine.MoveDirectory(m.Path ?? "", target, true, false, m.Desc ?? "");
+                    if (string.Equals(r.Status, "moved", StringComparison.OrdinalIgnoreCase))
+                    {
+                        moved++;
+                        logLines.Add(string.Format("[{0}] moved {1} -> {2}", m.Name ?? "", m.Path ?? "", r.Message ?? ""));
+                        details.Add("[OK] " + (m.Desc ?? "") + " -> " + (r.Target ?? ""));
+                    }
+                    else if (string.Equals(r.Status, "already", StringComparison.OrdinalIgnoreCase))
+                    {
+                        moved++;
+                        logLines.Add(string.Format("[{0}] already -> {1}", m.Name ?? "", r.Message ?? ""));
+                        details.Add("[OK] " + (m.Desc ?? "") + " : " + alreadyTxt);
+                    }
+                    else
+                    {
+                        failed++;
+                        logLines.Add(string.Format("[{0}] FAILED {1}", m.Name ?? "", r.Message ?? ""));
+                        details.Add("[FAIL] " + (m.Desc ?? "") + " : " + (r.Message ?? ""));
+                    }
                 }
-                else if (string.Equals(r.Status, "already", StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    moved++;
-                    logLines.Add(string.Format("[{0}] already -> {1}", m.Name ?? "", r.Message ?? ""));
-                    details.Add("[OK] " + (m.Desc ?? "") + " : " + a.T("shader.rAlready"));
+                    File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true));
                 }
-                else
+                catch { }
+                int mv = moved;
+                int fl = failed;
+                List<string> det = details;
+                UiAsync.Post(a.Form, delegate()
                 {
-                    failed++;
-                    logLines.Add(string.Format("[{0}] FAILED {1}", m.Name ?? "", r.Message ?? ""));
-                    details.Add("[FAIL] " + (m.Desc ?? "") + " : " + (r.Message ?? ""));
-                }
-            }
-            a.ResetProgress();
-            try
+                    a.ResetProgress();
+                    SetAppBusy(false);
+                    appMigratedCache.Clear();
+                    if (chkAppMigOnly.Checked) RebuildAppsList();
+                    UpdateAppDetail(app);
+                    a.UpdateHeaderInfo();
+                    string summary = string.Format(a.T("apps.migrateDone"), mv, fl);
+                    string show = summary;
+                    if (det.Count > 0)
+                    {
+                        List<string> keep = new List<string>();
+                        for (int k = 0; k < det.Count && k < 12; k++) keep.Add(det[k]);
+                        show = summary + "\r\n\r\n" + string.Join("\r\n", keep.ToArray());
+                    }
+                    if (fl > 0) a.ShowMsg(show, "warn");
+                    else a.ShowMsg(show, "info");
+                });
+            }, delegate(Exception ex)
             {
-                File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true));
-            }
-            catch { }
-            appMigratedCache.Clear();
-            if (chkAppMigOnly.Checked) RebuildAppsList();
-            UpdateAppDetail(app);
-            a.UpdateHeaderInfo();
-            string summary = string.Format(a.T("apps.migrateDone"), moved, failed);
-            string show = summary;
-            if (details.Count > 0)
-            {
-                List<string> keep = new List<string>();
-                for (int k = 0; k < details.Count && k < 12; k++) keep.Add(details[k]);
-                show = summary + "\r\n\r\n" + string.Join("\r\n", keep.ToArray());
-            }
-            if (failed > 0) a.ShowMsg(show, "warn");
-            else a.ShowMsg(show, "info");
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    SetAppBusy(false);
+                    a.LogStart("app migrate error: " + ex.Message);
+                    a.ShowMsg(ex.Message, "error");
+                });
+            });
         }
 
         private void StartAppMigrateUndo()
@@ -1249,123 +1399,193 @@ namespace CleanC
             }
             string msg = string.Format(a.T("apps.confirmMigrateUndo"), app.Name ?? "", links.Count);
             if (!a.ShowAsk(msg, "warn")) return;
-            int i = 0;
-            int restored = 0;
-            int failed = 0;
-            List<string> details = new List<string>();
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC app undo migrate " + (app.Name ?? "") + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
-            foreach (MigrateItem m in links)
+            int total = links.Count;
+            SetAppBusy(true);
+            a.SetProgress(0, total);
+            a.SetStatus(a.T("status.undoingRule") + " 0/" + total);
+            UiAsync.Run(a.Form, delegate()
             {
-                i++;
-                a.SetProgress(i, links.Count);
-                a.SetStatus(a.T("status.undoingRule") + " " + i + "/" + links.Count + "  " + (m.Desc ?? ""));
-                Application.DoEvents();
-                MoveResult r = Engine.UndoDirectoryMigration(m.Path ?? "", true, m.Desc ?? "");
-                if (string.Equals(r.Status, "restored", StringComparison.OrdinalIgnoreCase))
+                int i = 0;
+                int restored = 0;
+                int failed = 0;
+                List<string> details = new List<string>();
+                List<string> logLines = new List<string>();
+                logLines.Add("==== CleanC app undo migrate " + (app.Name ?? "") + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+                foreach (MigrateItem m in links)
                 {
-                    restored++;
-                    logLines.Add(string.Format("[{0}] restored {1} <- {2} : {3}", m.Name ?? "", r.Source ?? "", r.Target ?? "", r.Message ?? ""));
-                    string extra = "";
-                    if (!string.IsNullOrEmpty(r.Message) && r.Message.IndexOf("could not be removed", StringComparison.OrdinalIgnoreCase) >= 0) extra = " (" + r.Message + ")";
-                    details.Add("[OK] " + (m.Desc ?? "") + " -> " + (r.Source ?? "") + extra);
+                    i++;
+                    int idx = i;
+                    MigrateItem cur = m;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.undoingRule") + " " + idx + "/" + total + "  " + (cur.Desc ?? ""));
+                    });
+                    MoveResult r = Engine.UndoDirectoryMigration(m.Path ?? "", true, m.Desc ?? "");
+                    if (string.Equals(r.Status, "restored", StringComparison.OrdinalIgnoreCase))
+                    {
+                        restored++;
+                        logLines.Add(string.Format("[{0}] restored {1} <- {2} : {3}", m.Name ?? "", r.Source ?? "", r.Target ?? "", r.Message ?? ""));
+                        string extra = "";
+                        if (!string.IsNullOrEmpty(r.Message) && r.Message.IndexOf("could not be removed", StringComparison.OrdinalIgnoreCase) >= 0) extra = " (" + r.Message + ")";
+                        details.Add("[OK] " + (m.Desc ?? "") + " -> " + (r.Source ?? "") + extra);
+                    }
+                    else
+                    {
+                        failed++;
+                        logLines.Add(string.Format("[{0}] FAILED {1} : {2}", m.Name ?? "", r.Status ?? "", r.Message ?? ""));
+                        details.Add("[FAIL] " + (m.Desc ?? "") + " : " + (r.Message ?? ""));
+                    }
                 }
-                else
+                try { File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true)); }
+                catch { }
+                int rs = restored;
+                int fl = failed;
+                List<string> det = details;
+                UiAsync.Post(a.Form, delegate()
                 {
-                    failed++;
-                    logLines.Add(string.Format("[{0}] FAILED {1} : {2}", m.Name ?? "", r.Status ?? "", r.Message ?? ""));
-                    details.Add("[FAIL] " + (m.Desc ?? "") + " : " + (r.Message ?? ""));
-                }
-            }
-            a.ResetProgress();
-            try { File.AppendAllText(a.LogPath, string.Join("\r\n", logLines.ToArray()) + "\r\n", new UTF8Encoding(true)); }
-            catch { }
-            appMigratedCache.Clear();
-            if (chkAppMigOnly.Checked) RebuildAppsList();
-            UpdateAppDetail(app);
-            a.UpdateHeaderInfo();
-            string summary = string.Format(a.T("apps.migrateUndoDone"), restored, failed);
-            string show = summary;
-            if (details.Count > 0)
+                    a.ResetProgress();
+                    SetAppBusy(false);
+                    appMigratedCache.Clear();
+                    if (chkAppMigOnly.Checked) RebuildAppsList();
+                    UpdateAppDetail(app);
+                    a.UpdateHeaderInfo();
+                    string summary = string.Format(a.T("apps.migrateUndoDone"), rs, fl);
+                    string show = summary;
+                    if (det.Count > 0)
+                    {
+                        List<string> keep = new List<string>();
+                        for (int k = 0; k < det.Count && k < 12; k++) keep.Add(det[k]);
+                        show = summary + "\r\n\r\n" + string.Join("\r\n", keep.ToArray());
+                    }
+                    if (fl > 0) a.ShowMsg(show, "warn");
+                    else a.ShowMsg(show, "info");
+                });
+            }, delegate(Exception ex)
             {
-                List<string> keep = new List<string>();
-                for (int k = 0; k < details.Count && k < 12; k++) keep.Add(details[k]);
-                show = summary + "\r\n\r\n" + string.Join("\r\n", keep.ToArray());
-            }
-            if (failed > 0) a.ShowMsg(show, "warn");
-            else a.ShowMsg(show, "info");
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    SetAppBusy(false);
+                    a.LogStart("app undo migrate error: " + ex.Message);
+                    a.ShowMsg(a.T("apps.undoFailed") + " " + ex.Message, "error");
+                });
+            });
         }
 
         private void StartAppUninstall()
         {
+            if (appBusy) return;
             SoftwareApp app = appCurrent;
             if (app == null) return;
             string name = app.Name ?? "";
             if (!a.ShowAsk(string.Format(a.T("apps.confirmUninstall"), name), "warn")) return;
+            SetAppBusy(true);
             a.SetStatus(a.T("apps.snapshotting"));
-            Application.DoEvents();
-            UninstallSnapshot snap = null;
-            try { snap = Engine.TakeSnapshot(app); } catch { snap = null; }
-            string err;
-            Process p = Engine.StartUninstaller(app, out err);
-            if (p == null)
-            {
-                a.SetStatus(a.T("status.ready"));
-                a.ShowMsg(string.Format(a.T("apps.uninstallFailed"), err ?? ""), "warn");
-                return;
-            }
-            DateTime started = DateTime.Now;
-            a.SetStatus(string.Format(a.T("apps.uninstalling"), name));
-            Application.DoEvents();
-            WaitForUninstaller(app, p, started);
-            WaitRegistrySettle(app, started);
+            string stUninstalling = string.Format(a.T("apps.uninstalling"), name);
+            string stScanning = a.T("apps.uninstallScanning");
 
-            bool still = Engine.AppStillListed(app);
-            if (still)
+            // Snapshot, start, wait, settle and the leftover scan all run on a worker thread,
+            // so the main window stays responsive while the uninstaller is running.
+            UiAsync.Run(a.Form, delegate()
             {
-                a.ResetProgress();
-                a.SetStatus(a.T("apps.uninstallCancelled"));
-                a.ShowMsg(a.T("apps.uninstallCancelledMsg"), "warn");
-                LoadAppsList();
-                return;
-            }
+                UninstallSnapshot snap = null;
+                try { snap = Engine.TakeSnapshot(app); } catch { snap = null; }
+                string err;
+                Process p = Engine.StartUninstaller(app, out err);
+                if (p == null)
+                {
+                    string errMsg = err ?? "";
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        SetAppBusy(false);
+                        a.SetStatus(a.T("status.ready"));
+                        a.ShowMsg(string.Format(a.T("apps.uninstallFailed"), errMsg), "warn");
+                    });
+                    return;
+                }
+                DateTime started = DateTime.Now;
+                UiAsync.Post(a.Form, delegate() { a.SetStatus(stUninstalling); });
+                WaitForUninstaller(app, p, started);
+                WaitRegistrySettle(app, started);
 
-            a.SetStatus(a.T("apps.uninstallScanning"));
-            Application.DoEvents();
-            List<LeftoverItem> leftovers = Engine.ScanLeftoversAfter(app, snap);
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC uninstall " + name + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
-            logLines.Add(SnapshotLogLine(snap));
-            if (leftovers.Count == 0)
+                bool still = Engine.AppStillListed(app);
+                if (still)
+                {
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        SetAppBusy(false);
+                        a.ResetProgress();
+                        a.SetStatus(a.T("apps.uninstallCancelled"));
+                        a.ShowMsg(a.T("apps.uninstallCancelledMsg"), "warn");
+                        LoadAppsList();
+                    });
+                    return;
+                }
+
+                UiAsync.Post(a.Form, delegate() { a.SetStatus(stScanning); });
+                List<LeftoverItem> leftovers = Engine.ScanLeftoversAfter(app, snap);
+                List<string> logLines = new List<string>();
+                logLines.Add("==== CleanC uninstall " + name + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+                logLines.Add(SnapshotLogLine(snap));
+                if (leftovers.Count == 0)
+                {
+                    AppendLogLines(logLines);
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        SetAppBusy(false);
+                        a.SetStatus(a.T("status.ready"));
+                        a.ShowMsg(string.Format(a.T("apps.uninstallDoneNoLeftover"), name), "info");
+                        appCurrent = null;
+                        UpdateAppDetail(null);
+                        LoadAppsList();
+                        a.UpdateHeaderInfo();
+                    });
+                    return;
+                }
+                UiAsync.Post(a.Form, delegate()
+                {
+                    FinishAppLeftovers(app, leftovers, logLines);
+                });
+            }, delegate(Exception ex)
             {
-                AppendLogLines(logLines);
-                a.SetStatus(a.T("status.ready"));
-                a.ShowMsg(string.Format(a.T("apps.uninstallDoneNoLeftover"), name), "info");
-                appCurrent = null;
-                UpdateAppDetail(null);
-                LoadAppsList();
-                a.UpdateHeaderInfo();
-                return;
-            }
+                UiAsync.Post(a.Form, delegate()
+                {
+                    SetAppBusy(false);
+                    a.ResetProgress();
+                    a.LogStart("app uninstall error: " + ex.Message);
+                    a.SetStatus(a.T("status.ready"));
+                    a.ShowMsg(a.T("apps.uninstallFailed") + " " + ex.Message, "error");
+                });
+            });
+        }
 
-            int removed = 0;
-            int failed = 0;
+        private void FinishAppLeftovers(SoftwareApp app, List<LeftoverItem> leftovers, List<string> logLines)
+        {
             using (LeftoverDialog dlg = new LeftoverDialog(a, app, leftovers))
             {
                 if (dlg.ShowDialog(a.Form) == DialogResult.OK)
                 {
-                    removed = RemoveLeftovers(dlg.SelectedItems, logLines, out failed);
-                    AppendLogLines(logLines);
-                    string summary = string.Format(a.T("apps.leftoverResult"), removed, failed);
-                    if (failed > 0) a.ShowMsg(summary, "warn");
-                    else a.ShowMsg(summary, "info");
+                    List<LeftoverItem> chosen = new List<LeftoverItem>(dlg.SelectedItems);
+                    RemoveLeftoversAsync(chosen, logLines, delegate(int removed, int failed)
+                    {
+                        AppendLogLines(logLines);
+                        string summary = string.Format(a.T("apps.leftoverResult"), removed, failed);
+                        if (failed > 0) a.ShowMsg(summary, "warn");
+                        else a.ShowMsg(summary, "info");
+                        CompleteAppLeftoverFlow();
+                    });
+                    return;
                 }
-                else
-                {
-                    logLines.Add("[kept] leftovers=" + leftovers.Count);
-                    AppendLogLines(logLines);
-                }
+                logLines.Add("[kept] leftovers=" + leftovers.Count);
+                AppendLogLines(logLines);
             }
+            CompleteAppLeftoverFlow();
+        }
+
+        private void CompleteAppLeftoverFlow()
+        {
+            SetAppBusy(false);
             appCurrent = null;
             UpdateAppDetail(null);
             LoadAppsList();
@@ -1393,12 +1613,11 @@ namespace CleanC
             {
                 while (true)
                 {
-                    Application.DoEvents();
                     bool exited = false;
                     try { exited = p.HasExited; } catch { exited = true; }
                     if (exited && !Engine.UninstallerChildBusy(app, started.AddSeconds(-2))) break;
                     if ((DateTime.Now - started).TotalMinutes > 15) break;
-                    System.Threading.Thread.Sleep(80);
+                    System.Threading.Thread.Sleep(120);
                 }
             }
             finally { try { p.Dispose(); } catch { } }
@@ -1410,7 +1629,6 @@ namespace CleanC
             DateTime settle = DateTime.Now;
             while ((DateTime.Now - settle).TotalSeconds < 8)
             {
-                Application.DoEvents();
                 if (!Engine.AppRegistryKeyExists(app)) break;
                 if (Engine.UninstallerChildBusy(app, started.AddSeconds(-2))) settle = DateTime.Now;
                 System.Threading.Thread.Sleep(150);
@@ -1431,80 +1649,106 @@ namespace CleanC
             return !string.IsNullOrEmpty(app.UninstallString) || !string.IsNullOrEmpty(app.QuietUninstallString);
         }
 
-        private int RemoveLeftovers(List<LeftoverItem> selected, List<string> logLines, out int failed)
+        private void RemoveLeftoversAsync(List<LeftoverItem> selected, List<string> logLines, Action<int, int> completed)
         {
-            int removed = 0;
-            failed = 0;
-            foreach (LeftoverItem it in selected)
+            IntPtr owner = a.Form.Handle;
+            int total = selected.Count;
+            UiAsync.Run(a.Form, delegate()
             {
-                Application.DoEvents();
-                string e2;
-                bool ok = Engine.RemoveLeftover(it, a.Form.Handle, out e2);
-                if (ok)
+                int removed = 0;
+                int failed = 0;
+                int i = 0;
+                foreach (LeftoverItem it in selected)
                 {
-                    removed++;
-                    logLines.Add("[removed] " + it.Path);
+                    i++;
+                    int idx = i;
+                    LeftoverItem cur = it;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(idx, total);
+                        a.SetStatus(a.T("status.cleaningRule") + " " + idx + "/" + total + "  " + (cur.Path ?? ""));
+                    });
+                    string e2;
+                    bool ok = Engine.RemoveLeftover(it, owner, out e2);
+                    if (ok)
+                    {
+                        removed++;
+                        logLines.Add("[removed] " + it.Path);
+                    }
+                    else
+                    {
+                        failed++;
+                        logLines.Add("[failed] " + it.Path + " : " + (e2 ?? ""));
+                    }
                 }
-                else
+                int rm = removed;
+                int fl = failed;
+                UiAsync.Post(a.Form, delegate()
                 {
-                    failed++;
-                    logLines.Add("[failed] " + it.Path + " : " + (e2 ?? ""));
-                }
-            }
-            return removed;
+                    a.ResetProgress();
+                    if (completed != null) completed(rm, fl);
+                });
+            }, delegate(Exception ex)
+            {
+                UiAsync.Post(a.Form, delegate()
+                {
+                    a.ResetProgress();
+                    a.LogStart("app leftover remove error: " + ex.Message);
+                    if (completed != null) completed(0, selected.Count);
+                });
+            });
         }
 
         private void StartAppForceClean()
         {
+            if (appBusy) return;
             SoftwareApp app = appCurrent;
             if (app == null) return;
             string name = app.Name ?? "";
             if (!IsForceCleanAvailable(app)) return;
             if (!a.ShowAsk(string.Format(a.T("apps.confirmForceClean"), name), "warn")) return;
+            SetAppBusy(true);
             a.SetStatus(a.T("apps.snapshotting"));
-            Application.DoEvents();
-            UninstallSnapshot snap = null;
-            try { snap = Engine.TakeSnapshot(app); } catch { snap = null; }
-            a.SetStatus(a.T("apps.forceCleanScanning"));
-            Application.DoEvents();
-            List<LeftoverItem> leftovers = Engine.ScanLeftoversForceClean(app, snap);
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC force clean " + name + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
-            logLines.Add(SnapshotLogLine(snap));
-            if (leftovers.Count == 0)
+            string stScan = a.T("apps.forceCleanScanning");
+            UiAsync.Run(a.Form, delegate()
             {
-                AppendLogLines(logLines);
-                a.SetStatus(a.T("status.ready"));
-                a.ShowMsg(string.Format(a.T("apps.forceCleanNothing"), name), "info");
-                return;
-            }
-            int removed = 0;
-            int failed = 0;
-            using (LeftoverDialog dlg = new LeftoverDialog(a, app, leftovers))
+                UninstallSnapshot snap = null;
+                try { snap = Engine.TakeSnapshot(app); } catch { snap = null; }
+                UiAsync.Post(a.Form, delegate() { a.SetStatus(stScan); });
+                List<LeftoverItem> leftovers = Engine.ScanLeftoversForceClean(app, snap);
+                List<string> logLines = new List<string>();
+                logLines.Add("==== CleanC force clean " + name + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+                logLines.Add(SnapshotLogLine(snap));
+                if (leftovers.Count == 0)
+                {
+                    AppendLogLines(logLines);
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        SetAppBusy(false);
+                        a.SetStatus(a.T("status.ready"));
+                        a.ShowMsg(string.Format(a.T("apps.forceCleanNothing"), name), "info");
+                    });
+                    return;
+                }
+                UiAsync.Post(a.Form, delegate()
+                {
+                    FinishAppLeftovers(app, leftovers, logLines);
+                });
+            }, delegate(Exception ex)
             {
-                if (dlg.ShowDialog(a.Form) == DialogResult.OK)
+                UiAsync.Post(a.Form, delegate()
                 {
-                    removed = RemoveLeftovers(dlg.SelectedItems, logLines, out failed);
-                    AppendLogLines(logLines);
-                    string summary = string.Format(a.T("apps.leftoverResult"), removed, failed);
-                    if (failed > 0) a.ShowMsg(summary, "warn");
-                    else a.ShowMsg(summary, "info");
-                }
-                else
-                {
-                    logLines.Add("[kept] leftovers=" + leftovers.Count);
-                    AppendLogLines(logLines);
-                }
-            }
-            appCurrent = null;
-            UpdateAppDetail(null);
-            LoadAppsList();
-            a.UpdateHeaderInfo();
-            a.SetStatus(a.T("status.ready"));
+                    SetAppBusy(false);
+                    a.ResetProgress();
+                    a.LogStart("app force clean error: " + ex.Message);
+                    a.ShowMsg(a.T("apps.forceCleanFailed") + " " + ex.Message, "error");
+                });
+            });
         }
 
         private void StartBatchUninstall()
         {
+            if (appBusy) return;
             List<SoftwareApp> sel = new List<SoftwareApp>();
             foreach (ListViewItem row in appsView.SelectedItems)
             {
@@ -1522,74 +1766,111 @@ namespace CleanC
             if (names.Count > 6) preview += " ...";
             if (!a.ShowAsk(string.Format(a.T("apps.confirmBatchUninstall"), sel.Count, preview), "warn")) return;
 
-            List<string> logLines = new List<string>();
-            logLines.Add("==== CleanC batch uninstall (" + sel.Count + ") " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
-            int okCount = 0, failCount = 0, skipCount = 0;
-            var failLines = new List<string>();
-            var skipLines = new List<string>();
-            var allLeft = new List<LeftoverItem>();
-            for (int i = 0; i < sel.Count; i++)
+            SetAppBusy(true);
+            int appCount = sel.Count;
+            a.SetProgress(0, appCount);
+            string stillListedTxt = a.T("apps.batchStillListed");
+            UiAsync.Run(a.Form, delegate()
             {
-                SoftwareApp app = sel[i];
-                string name = app.Name ?? "";
-                a.SetStatus(string.Format(a.T("apps.uninstalling"), name) + "  (" + (i + 1) + "/" + sel.Count + ")");
-                Application.DoEvents();
-                if (!AppHasUninstaller(app))
+                List<string> logLines = new List<string>();
+                logLines.Add("==== CleanC batch uninstall (" + appCount + ") " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+                int okCount = 0, failCount = 0, skipCount = 0;
+                List<string> failLines = new List<string>();
+                List<string> skipLines = new List<string>();
+                List<LeftoverItem> allLeft = new List<LeftoverItem>();
+                for (int i = 0; i < appCount; i++)
                 {
-                    skipCount++;
-                    skipLines.Add(name);
-                    logLines.Add("[skipped] " + name + " : no uninstaller");
-                    continue;
+                    SoftwareApp app = sel[i];
+                    string name = app.Name ?? "";
+                    int stepIdx = i + 1;
+                    UiAsync.Post(a.Form, delegate()
+                    {
+                        a.SetProgress(stepIdx, appCount);
+                        a.SetStatus(string.Format(a.T("apps.uninstalling"), name) + "  (" + stepIdx + "/" + appCount + ")");
+                    });
+                    if (!AppHasUninstaller(app))
+                    {
+                        skipCount++;
+                        skipLines.Add(name);
+                        logLines.Add("[skipped] " + name + " : no uninstaller");
+                        continue;
+                    }
+                    UninstallSnapshot snap = null;
+                    try { snap = Engine.TakeSnapshot(app); } catch { snap = null; }
+                    string err2;
+                    Process p = Engine.StartUninstaller(app, out err2);
+                    if (p == null)
+                    {
+                        failCount++;
+                        failLines.Add(name + " - " + (err2 ?? ""));
+                        logLines.Add("[failed] " + name + " : " + (err2 ?? ""));
+                        continue;
+                    }
+                    DateTime started = DateTime.Now;
+                    WaitForUninstaller(app, p, started);
+                    WaitRegistrySettle(app, started);
+                    if (Engine.AppStillListed(app))
+                    {
+                        failCount++;
+                        failLines.Add(name + " - " + stillListedTxt);
+                        logLines.Add("[still listed] " + name);
+                        continue;
+                    }
+                    okCount++;
+                    List<LeftoverItem> lo = Engine.ScanLeftoversAfter(app, snap);
+                    logLines.Add("[uninstalled] " + name + " leftovers=" + lo.Count);
+                    logLines.Add("  " + SnapshotLogLine(snap));
+                    allLeft.AddRange(lo);
                 }
-                UninstallSnapshot snap = null;
-                try { snap = Engine.TakeSnapshot(app); } catch { snap = null; }
-                string err2;
-                Process p = Engine.StartUninstaller(app, out err2);
-                if (p == null)
+                int okc = okCount, flc = failCount, skc = skipCount;
+                List<string> fls = failLines;
+                List<string> sks = skipLines;
+                UiAsync.Post(a.Form, delegate()
                 {
-                    failCount++;
-                    failLines.Add(name + " - " + (err2 ?? ""));
-                    logLines.Add("[failed] " + name + " : " + (err2 ?? ""));
-                    continue;
-                }
-                DateTime started = DateTime.Now;
-                WaitForUninstaller(app, p, started);
-                WaitRegistrySettle(app, started);
-                if (Engine.AppStillListed(app))
+                    a.ResetProgress();
+                    FinishBatchUninstall(okc, flc, skc, fls, sks, allLeft, logLines);
+                });
+            }, delegate(Exception ex)
+            {
+                UiAsync.Post(a.Form, delegate()
                 {
-                    failCount++;
-                    failLines.Add(name + " - " + a.T("apps.batchStillListed"));
-                    logLines.Add("[still listed] " + name);
-                    continue;
-                }
-                okCount++;
-                List<LeftoverItem> lo = Engine.ScanLeftoversAfter(app, snap);
-                logLines.Add("[uninstalled] " + name + " leftovers=" + lo.Count);
-                logLines.Add("  " + SnapshotLogLine(snap));
-                allLeft.AddRange(lo);
-            }
+                    SetAppBusy(false);
+                    a.ResetProgress();
+                    a.LogStart("app batch uninstall error: " + ex.Message);
+                    a.SetStatus(a.T("status.ready"));
+                    a.ShowMsg(a.T("apps.uninstallFailed") + " " + ex.Message, "error");
+                });
+            });
+        }
 
-            int removed = 0, failedDel = 0;
+        private void FinishBatchUninstall(int okCount, int failCount, int skipCount, List<string> failLines, List<string> skipLines, List<LeftoverItem> allLeft, List<string> logLines)
+        {
             if (allLeft.Count > 0)
             {
                 a.SetStatus(a.T("apps.uninstallScanning"));
-                Application.DoEvents();
                 using (LeftoverDialog dlg = new LeftoverDialog(a, null, allLeft))
                 {
                     if (dlg.ShowDialog(a.Form) == DialogResult.OK)
                     {
-                        removed = RemoveLeftovers(dlg.SelectedItems, logLines, out failedDel);
+                        List<LeftoverItem> chosen = new List<LeftoverItem>(dlg.SelectedItems);
+                        RemoveLeftoversAsync(chosen, logLines, delegate(int removed, int failedDel)
+                        {
+                            AppendLogLines(logLines);
+                            ShowBatchDone(okCount, failCount, skipCount, failLines, skipLines, allLeft.Count, removed, failedDel);
+                        });
+                        return;
                     }
-                    else
-                    {
-                        logLines.Add("[kept] leftovers=" + allLeft.Count);
-                    }
+                    logLines.Add("[kept] leftovers=" + allLeft.Count);
                 }
             }
             AppendLogLines(logLines);
+            ShowBatchDone(okCount, failCount, skipCount, failLines, skipLines, allLeft.Count, 0, 0);
+        }
 
+        private void ShowBatchDone(int okCount, int failCount, int skipCount, List<string> failLines, List<string> skipLines, int leftoverCount, int removed, int failedDel)
+        {
             string summary = string.Format(a.T("apps.batchDone"), okCount, failCount, skipCount);
-            if (allLeft.Count > 0) summary += "\r\n" + string.Format(a.T("apps.leftoverResult"), removed, failedDel);
+            if (leftoverCount > 0) summary += "\r\n" + string.Format(a.T("apps.leftoverResult"), removed, failedDel);
             if (failLines.Count > 0)
             {
                 summary += "\r\n\r\n" + a.T("apps.batchFailedDetail");
@@ -1602,6 +1883,7 @@ namespace CleanC
                 for (int k = 0; k < skipLines.Count && k < 8; k++) summary += "\r\n  " + skipLines[k];
                 if (skipLines.Count > 8) summary += "\r\n  ...";
             }
+            SetAppBusy(false);
             appCurrent = null;
             UpdateAppDetail(null);
             LoadAppsList();
