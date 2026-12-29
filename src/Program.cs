@@ -25,13 +25,20 @@ namespace CleanC
             bool autoClean = false;
             string shotDir = "";
             string root = "";
+            string cleanupDir = "";
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i].ToLowerInvariant();
-                if (a == "-selftest" || a == "/selftest") selfTest = true;
+                if (a == "-applyupdate" || a == "/applyupdate")
+                {
+                    if (i + 4 < args.Length)
+                        return SelfUpdate.ApplyUpdate(args[i + 1], args[i + 2], args[i + 3], args[i + 4]);
+                }
+                else if (a == "-selftest" || a == "/selftest") selfTest = true;
                 else if (a == "-autoclean" || a == "/autoclean") autoClean = true;
                 else if ((a == "-shotdir" || a == "/shotdir") && i + 1 < args.Length) shotDir = args[++i];
                 else if ((a == "-root" || a == "/root") && i + 1 < args.Length) root = args[++i];
+                else if ((a == "-updatecleanup" || a == "/updatecleanup") && i + 1 < args.Length) cleanupDir = args[++i];
             }
 
             string here = root;
@@ -51,6 +58,9 @@ namespace CleanC
 
             // headless mode used by the scheduled task: CleanC.exe -AutoClean [-Tier N] [-Age N]
             if (autoClean) return AutoClean.Run(here, args);
+
+            if (!string.IsNullOrEmpty(cleanupDir)) SelfUpdate.StartCleanup(cleanupDir);
+            if (!selfTest) SelfUpdate.CleanupStale();
 
             App app;
             try { app = new App(here, selfTest, shotDir); }

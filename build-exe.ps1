@@ -111,7 +111,7 @@ $cscArgs = @(
     '-nologo', '-optimize+', '-target:winexe', '-warn:0',
     ('-out:' + $exe),
     ('-win32manifest:' + $manifestPath),
-    '-r:System.dll', '-r:System.Core.dll', '-r:System.Drawing.dll', '-r:System.Windows.Forms.dll', '-r:System.Management.dll'
+    '-r:System.dll', '-r:System.Core.dll', '-r:System.Drawing.dll', '-r:System.Windows.Forms.dll', '-r:System.Management.dll', '-r:System.IO.Compression.dll'
 )
 if ($IconFile -and (Test-Path -LiteralPath $IconFile)) { $cscArgs += ('-win32icon:' + $IconFile) }
 $cscArgs += $asmInfoPath

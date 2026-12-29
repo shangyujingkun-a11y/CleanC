@@ -47,6 +47,25 @@ namespace CleanC
         public bool UpdateChecking = false;
         public bool UpdateChecked = false;
         public string UpdateError = "";
+        public bool UpdateBusy = false;
+        public string UpdateBusyPhase = "";
+        public int UpdatePercent = 0;
+        public bool CanSelfUpdate
+        {
+            get
+            {
+                if (SelfTest || !IsBuiltExe) return false;
+                try
+                {
+                    string exe = Process.GetCurrentProcess().MainModule.FileName;
+                    string dir = Path.GetDirectoryName(exe);
+                    if (string.IsNullOrEmpty(dir)) return false;
+                    return string.Equals(dir.TrimEnd('\\'), (Here ?? "").TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && File.Exists(Path.Combine(Here, "CleanC.exe"));
+                }
+                catch { return false; }
+            }
+        }
         public bool UpdateAvailable
         {
             get
@@ -746,7 +765,15 @@ namespace CleanC
                 }
                 else if (UpdateAvailable && LatestUpdate != null)
                 {
-                    if (ShowAsk(string.Format(T("settings.updateFoundAsk"), LatestUpdate.Tag, VersionText), "info")) OpenReleasePage();
+                    if (!CanSelfUpdate)
+                    {
+                        ShowMsg(T("settings.updateNotSupported"), "warn");
+                        OpenReleasePage();
+                    }
+                    else if (ShowAsk(string.Format(T("settings.updateFoundAsk"), LatestUpdate.Tag, VersionText), "info"))
+                    {
+                        StartSelfUpdate();
+                    }
                 }
                 else
                 {
@@ -754,6 +781,131 @@ namespace CleanC
                     ShowMsg(string.Format(T("settings.updateLatestMsg"), VersionText, latest), "info");
                 }
             }
+        }
+
+        public void PromptSelfUpdate()
+        {
+            if (UpdateBusy)
+            {
+                string tag = LatestUpdate != null ? LatestUpdate.Tag : "";
+                ShowMsg(string.Format(T("settings.updateDownloading"), VersionText, tag, UpdatePercent), "info");
+                return;
+            }
+            if (!UpdateAvailable || LatestUpdate == null)
+            {
+                OpenReleasePage();
+                return;
+            }
+            if (!CanSelfUpdate)
+            {
+                ShowMsg(T("settings.updateNotSupported"), "warn");
+                OpenReleasePage();
+                return;
+            }
+            if (!ShowAsk(string.Format(T("settings.updateFoundAsk"), LatestUpdate.Tag, VersionText), "info")) return;
+            StartSelfUpdate();
+        }
+
+        private void SetUpdatePhase(string phase)
+        {
+            try
+            {
+                if (Form != null && Form.IsHandleCreated && !Form.IsDisposed)
+                {
+                    Form.BeginInvoke((MethodInvoker)delegate
+                    {
+                        UpdateBusyPhase = phase;
+                        if (SettingsPage != null) SettingsPage.SyncUpdate();
+                    });
+                }
+            }
+            catch { }
+        }
+
+        public void StartSelfUpdate()
+        {
+            if (UpdateBusy || !UpdateAvailable || LatestUpdate == null) return;
+            if (!CanSelfUpdate)
+            {
+                ShowMsg(T("settings.updateNotSupported"), "warn");
+                OpenReleasePage();
+                return;
+            }
+            UpdateInfo info = LatestUpdate;
+            UpdateBusy = true;
+            UpdateBusyPhase = "download";
+            UpdatePercent = 0;
+            if (SettingsPage != null) SettingsPage.SyncUpdate();
+            LogStart("self-update start tag=" + info.Tag + " url=" + info.ZipUrl);
+            string targetDir = Here;
+            string version = VersionText;
+            int pid = Process.GetCurrentProcess().Id;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate(object state)
+            {
+                string tempRoot = "";
+                bool helperStarted = false;
+                try
+                {
+                    tempRoot = SelfUpdate.CreateTempRoot(info.Tag);
+                    Directory.CreateDirectory(tempRoot);
+                    string zipPath = Path.Combine(tempRoot, "update.zip");
+                    string appDir = Path.Combine(tempRoot, "app");
+                    SelfUpdate.DownloadZip(info.ZipUrl, zipPath, version, delegate(int pct)
+                    {
+                        try
+                        {
+                            if (Form != null && Form.IsHandleCreated && !Form.IsDisposed)
+                            {
+                                Form.BeginInvoke((MethodInvoker)delegate
+                                {
+                                    UpdatePercent = pct;
+                                    if (SettingsPage != null) SettingsPage.SyncUpdate();
+                                });
+                            }
+                        }
+                        catch { }
+                    });
+                    SetUpdatePhase("extract");
+                    SelfUpdate.VerifyZip(zipPath, info);
+                    SelfUpdate.ExtractZip(zipPath, appDir);
+                    SelfUpdate.ValidateExtracted(appDir, info.Tag);
+                    SelfUpdate.StartApplyHelper(targetDir, appDir, tempRoot, pid);
+                    helperStarted = true;
+                    LogStart("self-update helper started for " + info.Tag);
+                    if (Form != null && Form.IsHandleCreated && !Form.IsDisposed)
+                    {
+                        Form.BeginInvoke((MethodInvoker)delegate
+                        {
+                            UpdateBusyPhase = "restart";
+                            if (SettingsPage != null) SettingsPage.SyncUpdate();
+                            try { Form.Close(); } catch { }
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogStart("self-update failed: " + ex.Message);
+                    if (!helperStarted && tempRoot.Length > 0)
+                    {
+                        try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true); } catch { }
+                    }
+                    try
+                    {
+                        if (Form != null && Form.IsHandleCreated && !Form.IsDisposed)
+                        {
+                            Form.BeginInvoke((MethodInvoker)delegate
+                            {
+                                UpdateBusy = false;
+                                UpdateBusyPhase = "";
+                                UpdatePercent = 0;
+                                if (SettingsPage != null) SettingsPage.SyncUpdate();
+                                ShowMsg(string.Format(T("settings.updateInstallError"), ex.Message), "warn");
+                            });
+                        }
+                    }
+                    catch { }
+                }
+            });
         }
 
         // ---------------------------------------------------------------- shell
@@ -916,7 +1068,7 @@ namespace CleanC
             LblUpdate.Font = new Font("Microsoft YaHei UI", 8.5f);
             LblUpdate.LinkColor = Color.FromArgb(0, 103, 184);
             LblUpdate.ActiveLinkColor = Color.FromArgb(0, 120, 215);
-            LblUpdate.LinkClicked += delegate { OpenReleasePage(); };
+            LblUpdate.LinkClicked += delegate { PromptSelfUpdate(); };
             Sidebar.Controls.Add(LblUpdate);
 
             ContentHost = new Panel();

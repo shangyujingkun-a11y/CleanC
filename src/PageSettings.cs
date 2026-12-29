@@ -31,6 +31,7 @@ namespace CleanC
         private Label lblUpdateStatus = null;
         private Button btnCheckUpdate = null;
         private Button btnOpenRelease = null;
+        private Button btnInstallUpdate = null;
         private CheckBox chkAutoUpdate = null;
 
         public SettingsPage(App a)
@@ -293,6 +294,18 @@ namespace CleanC
                 catch (Exception ex) { a.LogStart("settings open release error: " + ex.Message); }
             };
             cardSettings.Controls.Add(btnOpenRelease);
+
+            btnInstallUpdate = new Button();
+            btnInstallUpdate.Text = a.T("settings.btnInstallUpdate");
+            btnInstallUpdate.Location = new Point(750, y);
+            btnInstallUpdate.Size = new Size(130, 28);
+            btnInstallUpdate.Enabled = false;
+            btnInstallUpdate.Click += delegate
+            {
+                try { a.PromptSelfUpdate(); }
+                catch (Exception ex) { a.LogStart("settings install update error: " + ex.Message); }
+            };
+            cardSettings.Controls.Add(btnInstallUpdate);
             y += 32;
 
             chkAutoUpdate = new CheckBox();
@@ -419,9 +432,21 @@ namespace CleanC
         public void SyncUpdate()
         {
             if (lblUpdateStatus == null) return;
-            btnCheckUpdate.Enabled = !a.UpdateChecking;
-            btnOpenRelease.Enabled = a.LatestUpdate != null && !string.IsNullOrEmpty(a.LatestUpdate.Url);
-            if (a.UpdateChecking)
+            bool busy = a.UpdateBusy;
+            btnCheckUpdate.Enabled = !a.UpdateChecking && !busy;
+            btnOpenRelease.Enabled = !busy && a.LatestUpdate != null && !string.IsNullOrEmpty(a.LatestUpdate.Url);
+            if (btnInstallUpdate != null) btnInstallUpdate.Enabled = !busy && a.UpdateAvailable && a.CanSelfUpdate;
+            if (busy)
+            {
+                string tag = a.LatestUpdate != null ? a.LatestUpdate.Tag : "";
+                if (a.UpdateBusyPhase == "extract")
+                    lblUpdateStatus.Text = string.Format(a.T("settings.updateExtracting"), a.VersionText, tag);
+                else if (a.UpdateBusyPhase == "restart")
+                    lblUpdateStatus.Text = string.Format(a.T("settings.updateRestarting"), a.VersionText, tag);
+                else
+                    lblUpdateStatus.Text = string.Format(a.T("settings.updateDownloading"), a.VersionText, tag, a.UpdatePercent);
+            }
+            else if (a.UpdateChecking)
             {
                 lblUpdateStatus.Text = string.Format(a.T("settings.updateChecking"), a.VersionText);
             }

@@ -14,6 +14,8 @@ namespace CleanC
         public string Name = "";
         public string Url = "";
         public string ZipUrl = "";
+        public long ZipSize = 0;
+        public string ZipDigest = "";
         public string Body = "";
         public string Error = "";
     }
@@ -23,7 +25,7 @@ namespace CleanC
         public const string Repo = "shangyujingkun-a11y/CleanC";
         public const string ReleasesPage = "https://github.com/shangyujingkun-a11y/CleanC/releases/latest";
 
-        private static void EnableTls()
+        public static void EnableTls()
         {
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; }
             catch { }
@@ -84,6 +86,8 @@ namespace CleanC
             info.Body = Json.Str(d, "body", "");
             string zip = "";
             string zipAny = "";
+            long zipAnySize = 0;
+            string zipAnyDigest = "";
             foreach (object a in Json.Arr(d, "assets"))
             {
                 Dictionary<string, object> ad = a as Dictionary<string, object>;
@@ -93,11 +97,23 @@ namespace CleanC
                 if (nm.Length == 0 || dl.Length == 0) continue;
                 if (nm.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (zipAny.Length == 0) zipAny = dl;
-                    if (nm.StartsWith("CleanC-", StringComparison.OrdinalIgnoreCase) && nm.EndsWith("-dist.zip", StringComparison.OrdinalIgnoreCase)) zip = dl;
+                    long sz = (long)Json.Num(ad, "size", 0);
+                    string dg = Json.Str(ad, "digest", "");
+                    if (zipAny.Length == 0) { zipAny = dl; zipAnySize = sz; zipAnyDigest = dg; }
+                    if (nm.StartsWith("CleanC-", StringComparison.OrdinalIgnoreCase) && nm.EndsWith("-dist.zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        zip = dl;
+                        info.ZipSize = sz;
+                        info.ZipDigest = dg;
+                    }
                 }
             }
-            if (zip.Length == 0) zip = zipAny;
+            if (zip.Length == 0)
+            {
+                zip = zipAny;
+                info.ZipSize = zipAnySize;
+                info.ZipDigest = zipAnyDigest;
+            }
             if (zip.Length == 0) zip = "https://github.com/" + Repo + "/releases/download/" + tag + "/CleanC-" + tag + "-dist.zip";
             info.ZipUrl = zip;
             return info;
