@@ -568,20 +568,50 @@ namespace CleanC
                     e.DrawDefault = false;
                     Graphics g = e.Graphics;
                     Rectangle r = e.Bounds;
+                    string sortTag = null;
+                    try { sortTag = e.Header.Tag as string; } catch { }
                     using (SolidBrush br = new SolidBrush(P("head"))) { g.FillRectangle(br, r); }
                     using (Pen pen = new Pen(P("border"))) { g.DrawLine(pen, r.Left, r.Bottom - 1, r.Right, r.Bottom - 1); }
+                    float reserve = string.IsNullOrEmpty(sortTag) ? 0f : 20f;
                     using (StringFormat sf = new StringFormat())
                     using (SolidBrush tb = new SolidBrush(P("fg")))
                     {
                         sf.LineAlignment = StringAlignment.Center;
-                        RectangleF rect = new RectangleF(r.X + 8, r.Y, r.Width - 12, r.Height);
+                        RectangleF rect = new RectangleF(r.X + 8, r.Y, Math.Max(0f, r.Width - 12 - reserve), r.Height);
                         g.DrawString(e.Header.Text, ((ListView)sender).Font, tb, rect, sf);
                     }
+                    if (!string.IsNullOrEmpty(sortTag)) DrawHeaderSortGlyph(g, r, sortTag);
                 }
                 catch { e.DrawDefault = true; }
             };
             lv.DrawItem += delegate(object sender, DrawListViewItemEventArgs e) { e.DrawDefault = true; };
             lv.DrawSubItem += delegate(object sender, DrawListViewSubItemEventArgs e) { e.DrawDefault = true; };
+        }
+
+        private void FillSortTriangle(Graphics g, Brush brush, int cx, int top, bool up)
+        {
+            int[] widths = up ? new int[] { 1, 3, 5, 7 } : new int[] { 7, 5, 3, 1 };
+            for (int i = 0; i < widths.Length; i++)
+            {
+                g.FillRectangle(brush, cx - widths[i] / 2, top + i, widths[i], 1);
+            }
+        }
+
+        private void DrawHeaderSortGlyph(Graphics g, Rectangle r, string tag)
+        {
+            bool showUp = tag == "asc" || tag == "both";
+            bool showDown = tag == "desc" || tag == "both";
+            if (!showUp && !showDown) return;
+            int cx = r.Right - 15;
+            int mid = r.Top + r.Height / 2;
+            int topUp = mid - 5;
+            int topDown = mid + 1;
+            using (SolidBrush upBrush = new SolidBrush(tag == "asc" ? P("fg") : P("muted")))
+            using (SolidBrush downBrush = new SolidBrush(tag == "desc" ? P("fg") : P("muted")))
+            {
+                if (showUp) FillSortTriangle(g, upBrush, cx, topUp, true);
+                if (showDown) FillSortTriangle(g, downBrush, cx, topDown, false);
+            }
         }
 
         public void SetStatus(string text)

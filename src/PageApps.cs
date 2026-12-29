@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -55,6 +56,8 @@ namespace CleanC
         private Bitmap appFallbackBitmap = null;
         private int appFallbackIndex = -1;
         private bool appDetailMigMode = false;
+        private int appSortCol = 0;   // 0 = default, 1 = name, 2 = install date
+        private int appSortDir = 0;   // 1 = ascending, -1 = descending, 0 = default
 
         private List<SoftwareApp> appsList = new List<SoftwareApp>();
         private SoftwareApp appCurrent = null;
@@ -157,10 +160,12 @@ namespace CleanC
             appsView.HideSelection = false;
             appsView.MultiSelect = true;
             appsView.BorderStyle = BorderStyle.FixedSingle;
-            appsView.Columns.Add(a.T("apps.colName"), 220);
-            appsView.Columns.Add(a.T("apps.colVersion"), 76);
-            appsView.Columns.Add(a.T("apps.colProfile"), 132);
-            appsView.Columns.Add(a.T("apps.colSource"), 76);
+            appsView.Columns.Add(a.T("apps.colName"), 196);
+            appsView.Columns.Add(a.T("apps.colVersion"), 68);
+            appsView.Columns.Add(a.T("apps.colProfile"), 100);
+            appsView.Columns.Add(a.T("apps.colSource"), 56);
+            appsView.Columns.Add(a.T("apps.colInstallDate"), 96);
+            UpdateSortHeaders();
             a.AddListViewHeaderTheme(appsView);
             appIcons = new ImageList();
             appIcons.ImageSize = new Size(18, 18);
@@ -422,6 +427,39 @@ namespace CleanC
             {
                 try { ReloadList(); }
                 catch (Exception ex) { a.LogStart("apps reload error: " + ex.Message); }
+            };
+
+            appsView.ColumnClick += delegate(object sender, ColumnClickEventArgs e)
+            {
+                try
+                {
+                    int col = 0;
+                    if (e.Column == 0) col = 1;
+                    else if (e.Column == 4) col = 2;
+                    else return;
+                    if (appSortCol != col)
+                    {
+                        appSortCol = col;
+                        appSortDir = 1;
+                    }
+                    else if (appSortDir == 1)
+                    {
+                        appSortDir = -1;
+                    }
+                    else if (appSortDir == -1)
+                    {
+                        appSortCol = 0;
+                        appSortDir = 0;
+                    }
+                    else
+                    {
+                        appSortDir = 1;
+                    }
+                    UpdateSortHeaders();
+                    SortAppsList();
+                    RebuildAppsList();
+                }
+                catch (Exception ex) { a.LogStart("apps sort error: " + ex.Message); }
             };
 
             chkAppStore.Click += delegate(object sender, EventArgs e)
@@ -731,6 +769,115 @@ namespace CleanC
             return v;
         }
 
+        private void UpdateSortHeaders()
+        {
+            if (appsView == null || appsView.Columns.Count < 5) return;
+            string nameTag = "both";
+            string dateTag = "both";
+            if (appSortCol == 1) nameTag = appSortDir > 0 ? "asc" : "desc";
+            else if (appSortCol == 2) dateTag = appSortDir > 0 ? "asc" : "desc";
+            appsView.Columns[0].Text = a.T("apps.colName");
+            appsView.Columns[4].Text = a.T("apps.colInstallDate");
+            appsView.Columns[0].Tag = nameTag;
+            appsView.Columns[4].Tag = dateTag;
+            appsView.Invalidate();
+        }
+
+        private static DateTime AppInstallDateValue(SoftwareApp app)
+        {
+            if (app == null) return DateTime.MinValue;
+            string s = (app.InstallDate ?? "").Trim();
+            if (s.Length == 0) return DateTime.MinValue;
+            string digits = "";
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c >= '0' && c <= '9') digits += c;
+            }
+            if (digits.Length == 8)
+            {
+                int y, m, d;
+                if (int.TryParse(digits.Substring(0, 4), out y) &&
+                    int.TryParse(digits.Substring(4, 2), out m) &&
+                    int.TryParse(digits.Substring(6, 2), out d))
+                {
+                    try
+                    {
+                        if (y >= 1990 && y <= 2200) return new DateTime(y, m, d);
+                    }
+                    catch { }
+                }
+            }
+            if (digits.Length == 10 && (digits[0] == '1' || digits[0] == '2'))
+            {
+                long sec;
+                if (long.TryParse(digits, out sec))
+                {
+                    try
+                    {
+                        return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(sec).ToLocalTime();
+                    }
+                    catch { }
+                }
+            }
+            DateTime dt;
+            string[] formats = new string[] {
+                "ddd MMM dd HH:mm:ss 'CST' yyyy",
+                "ddd MMM dd HH:mm:ss yyyy",
+                "yyyy-MM-dd",
+                "yyyy/MM/dd",
+                "yyyy.MM.dd"
+            };
+            if (DateTime.TryParseExact(s, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out dt)) return dt;
+            if (DateTime.TryParse(s, out dt)) return dt;
+            return DateTime.MinValue;
+        }
+
+        private static string AppInstallDateText(SoftwareApp app)
+        {
+            DateTime dt = AppInstallDateValue(app);
+            if (dt != DateTime.MinValue) return dt.ToString("yyyy-MM-dd");
+            string s = (app == null) ? "" : (app.InstallDate ?? "").Trim();
+            return s.Length > 0 ? s : "-";
+        }
+
+        private void SortAppsList()
+        {
+            if (appSortCol == 2)
+            {
+                if (appSortDir < 0)
+                {
+                    appsList = appsList
+                        .OrderBy(x => AppInstallDateValue(x) == DateTime.MinValue ? 1 : 0)
+                        .ThenByDescending(x => AppInstallDateValue(x))
+                        .ThenBy(x => (x.Name ?? "").ToLowerInvariant())
+                        .ToList();
+                }
+                else
+                {
+                    appsList = appsList
+                        .OrderBy(x => AppInstallDateValue(x) == DateTime.MinValue ? 1 : 0)
+                        .ThenBy(x => AppInstallDateValue(x))
+                        .ThenBy(x => (x.Name ?? "").ToLowerInvariant())
+                        .ToList();
+                }
+            }
+            else if (appSortCol == 1 && appSortDir < 0)
+            {
+                appsList = appsList
+                    .OrderByDescending(x => (x.Name ?? "").ToLowerInvariant())
+                    .ThenByDescending(x => (x.Version ?? "").ToLowerInvariant())
+                    .ToList();
+            }
+            else
+            {
+                appsList = appsList
+                    .OrderBy(x => (x.Name ?? "").ToLowerInvariant())
+                    .ThenBy(x => (x.Version ?? "").ToLowerInvariant())
+                    .ToList();
+            }
+        }
+
         private void RebuildAppsList()
         {
             appsView.BeginUpdate();
@@ -758,6 +905,7 @@ namespace CleanC
                     if (string.Equals(app.Source, "store", StringComparison.OrdinalIgnoreCase)) { srcTxt = a.T("apps.sourceStore"); }
                     else if (string.Equals(app.Source, "detect", StringComparison.OrdinalIgnoreCase)) { srcTxt = a.T("apps.sourceDetect"); }
                     row.SubItems.Add(srcTxt);
+                    row.SubItems.Add(AppInstallDateText(app));
                     appsView.Items.Add(row);
                     count++;
                 }
@@ -802,7 +950,7 @@ namespace CleanC
                     if (Engine.IsSteamGameApp(app)) continue;
                     outList.Add(app);
                 }
-                List<SoftwareApp> sorted = outList.OrderBy(x => (x.Name ?? "").ToLowerInvariant()).ToList();
+                List<SoftwareApp> sorted = outList;
                 string errText = loadErr;
                 UiAsync.Post(a.Form, delegate()
                 {
@@ -810,6 +958,8 @@ namespace CleanC
                     appsLoading = false;
                     if (errText.Length > 0) a.LogStart("software list error: " + errText);
                     appsList = sorted;
+                    SortAppsList();
+                    UpdateSortHeaders();
                     appState = new Dictionary<string, AppState>(StringComparer.OrdinalIgnoreCase);
                     appMigratedCache.Clear();
                     ResetAppIcons();
